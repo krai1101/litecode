@@ -46,6 +46,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSet>
 #include <QSignalBlocker>
@@ -1091,6 +1092,32 @@ void EditorArea::rebindPaths(const QString& previousPath, const QString& path) {
         return;
     emit currentFileChanged(currentFile());
     emit openFilesChanged();
+}
+
+void EditorArea::withFileWatchesPaused(const QStringList& sources,
+                                       const std::function<void()>& operation) {
+#ifdef Q_OS_WIN
+    // A watch on a descendant directory can prevent Windows from moving its ancestor.
+    QStringList watched = watcher_->files() + watcher_->directories();
+    watched.removeIf([&sources](const QString& path) {
+        const auto candidate = QDir::cleanPath(path);
+        return std::none_of(sources.cbegin(), sources.cend(), [&](const QString& source) {
+            const auto root = QDir::cleanPath(source);
+            return candidate.compare(root, Qt::CaseInsensitive) == 0 ||
+                   candidate.startsWith(root + QLatin1Char('/'), Qt::CaseInsensitive);
+        });
+    });
+    if (!watched.isEmpty())
+        watcher_->removePaths(watched);
+    const auto restore = qScopeGuard([this, &watched] {
+        watched.removeIf([](const QString& path) { return !QFileInfo::exists(path); });
+        if (!watched.isEmpty())
+            watcher_->addPaths(watched);
+    });
+#else
+    Q_UNUSED(sources);
+#endif
+    operation();
 }
 
 bool EditorArea::saveDocument(core::DocumentId documentId, QString* errorMessage, bool force) {

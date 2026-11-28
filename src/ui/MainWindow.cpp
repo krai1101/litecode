@@ -979,14 +979,11 @@ void MainWindow::buildWorkspaceDock() {
     fileTree_->setAnimated(false);
     fileTree_->setMouseTracking(true);
     fileTree_->setUniformRowHeights(false);
-    // QTreeView's native row selection starts after the branch column. LiteCode paints a single
-    // full-width Explorer row instead, while the current index still drives actions/navigation.
-    fileTree_->setSelectionMode(QAbstractItemView::NoSelection);
     fileTree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     for (int column = 1; column < fileSystemModel_->columnCount(); ++column) {
         fileTree_->hideColumn(column);
     }
-    connect(fileTree_, &QTreeView::clicked, this, &MainWindow::openTreeEntry);
+    connect(fileTree_, &ExplorerTreeView::entryClicked, this, &MainWindow::openTreeEntry);
     connect(fileTree_->selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this](const QModelIndex& current) {
                 explorerController_->setSelectedPath(
@@ -997,9 +994,10 @@ void MainWindow::buildWorkspaceDock() {
     fileTree_->setContextMenuPolicy(Qt::CustomContextMenu);
     fileTree_->installEventFilter(this);
     fileTree_->viewport()->installEventFilter(this);
-    components::enableTreeRowDisclosure(*fileTree_, [this](const QModelIndex& index) {
-        return fileSystemModel_->fileInfo(index).isDir();
-    });
+    components::enableTreeRowDisclosure(
+        *fileTree_,
+        [this](const QModelIndex& index) { return fileSystemModel_->fileInfo(index).isDir(); },
+        true);
     connect(fileTree_, &QTreeView::customContextMenuRequested, this, &MainWindow::showFileTreeMenu);
 
     connect(fileTree_, &ExplorerTreeView::inlineEditAccepted, this, [this](const QString& name) {
@@ -1020,6 +1018,7 @@ void MainWindow::buildWorkspaceDock() {
     workspaceRootBar_->setProperty("selected", false);
     workspaceRootBar_->setFixedHeight(23);
     workspaceRootBar_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    fileTree_->setRootDropTarget(*workspaceRootBar_);
     auto* rootLayout = new QHBoxLayout(workspaceRootBar_);
     rootLayout->setContentsMargins(0, 0, 4, 0);
     rootLayout->setSpacing(1);
@@ -1140,6 +1139,37 @@ void MainWindow::buildWorkspaceDock() {
             });
     connect(explorerController_, &ExplorerController::entryDeleted, editorSessionController_,
             &EditorSessionController::handlePathDeleted);
+    connect(explorerController_, &ExplorerController::entryMoved, editorSessionController_,
+            &EditorSessionController::handlePathRenamed);
+    const auto runFileTransfer = [this](const QStringList& paths, const QString& folder,
+                                        Qt::DropAction action) {
+        if (!explorerController_->hasWorkspace())
+            return false;
+        bool accepted = false;
+        const auto transfer = [&] {
+            accepted = explorerController_->transferEntries(paths, folder, action);
+        };
+        if (action == Qt::MoveAction) {
+            fileSystemModel_->withDirectoryWatchesPaused(
+                paths, [&] { editorArea_->withFileWatchesPaused(paths, transfer); });
+        } else {
+            transfer();
+        }
+        if (accepted) {
+            const auto destination = fileSystemModel_->index(folder);
+            if (destination.isValid() && destination != fileTree_->rootIndex())
+                fileTree_->expand(destination);
+        }
+        return accepted;
+    };
+    connect(fileTree_, &ExplorerTreeView::filesPasted, this,
+            [this, runFileTransfer](const QStringList& paths, const QString& folder,
+                                    Qt::DropAction action) {
+                if (runFileTransfer(paths, folder, action) && action == Qt::MoveAction)
+                    fileTree_->clearCutClipboard();
+            });
+    connect(fileTree_, &ExplorerTreeView::filesDropped, this, runFileTransfer,
+            Qt::QueuedConnection);
     connect(explorerController_, &ExplorerController::permanentDeleteConfirmationRequested, this,
             [this](const ExplorerDeleteRequest& request, const QString& reason) {
 #ifdef Q_OS_WIN
@@ -3207,7 +3237,10 @@ void MainWindow::showFileTreeMenu(const QPoint& position) {
     const QString parent =
         selected.isDir() ? selected.absoluteFilePath() : selected.dir().absolutePath();
     if (index.isValid()) {
-        fileTree_->setCurrentIndex(index);
+        if (fileTree_->selectionModel()->isSelected(index))
+            fileTree_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+        else
+            fileTree_->setCurrentIndex(index);
         explorerController_->setSelectedPath(selected.absoluteFilePath());
     }
     components::Menu menu(this);
@@ -3223,13 +3256,28 @@ void MainWindow::showFileTreeMenu(const QPoint& position) {
         findInFolder->setShortcut(QKeySequence(QStringLiteral("Shift+Alt+F")));
     }
     menu.addSeparator();
+    QAction* cut = menu.addAction(tr("Cut"));
+    QAction* copy = menu.addAction(tr("Copy"));
+    QAction* paste = selected.isDir() ? menu.addAction(tr("Paste")) : nullptr;
+    const bool hasSelection = index.isValid() && fileTree_->selectionModel()->hasSelection();
+    cut->setEnabled(hasSelection);
+    copy->setEnabled(hasSelection);
+    cut->setShortcut(QKeySequence::Cut);
+    copy->setShortcut(QKeySequence::Copy);
+    if (paste) {
+        paste->setEnabled(fileTree_->canPasteFiles());
+        paste->setShortcut(QKeySequence::Paste);
+    }
+    menu.addSeparator();
     QAction* copyPath = menu.addAction(tr("Copy Path"));
     copyPath->setShortcut(QKeySequence(QStringLiteral("Shift+Alt+C")));
     QAction* copyRelativePath = menu.addAction(tr("Copy Relative Path"));
     copyRelativePath->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+Shift+C")));
     menu.addSeparator();
-    QAction* rename = index.isValid() ? menu.addAction(tr("Rename…")) : nullptr;
-    QAction* remove = index.isValid() ? menu.addAction(tr("Delete…")) : nullptr;
+    const bool singleItem =
+        index.isValid() && fileTree_->selectionModel()->selectedRows().size() == 1;
+    QAction* rename = singleItem ? menu.addAction(tr("Rename…")) : nullptr;
+    QAction* remove = hasSelection ? menu.addAction(tr("Delete")) : nullptr;
     if (rename)
         rename->setShortcut(QKeySequence(Qt::Key_F2));
     if (remove) {
@@ -3255,6 +3303,10 @@ void MainWindow::showFileTreeMenu(const QPoint& position) {
         searchInput_->clear();
         searchInput_->setPlaceholderText(tr("Search in %1").arg(selected.fileName()));
         searchInput_->setFocus();
+    } else if (chosen == cut || chosen == copy) {
+        fileTree_->copySelection(chosen == cut);
+    } else if (chosen == paste) {
+        fileTree_->pasteFiles(index);
     } else if (chosen == copyPath) {
         QApplication::clipboard()->setText(QDir::toNativeSeparators(selected.absoluteFilePath()));
         statusBar()->showMessage(tr("Path copied"), 2500);
@@ -3287,29 +3339,39 @@ void MainWindow::setExplorerRootSelected(bool selected) {
 }
 
 void MainWindow::requestExplorerDelete() {
-    const QString path = explorerController_->selectedPath();
-    const QVector<EditorDocumentInfo> affected =
-        editorSessionController_->documentsAffectedByPath(path);
-    const int dirtyCount = static_cast<int>(
-        std::count_if(affected.cbegin(), affected.cend(),
-                      [](const EditorDocumentInfo& document) { return document.modified; }));
+    const auto selection = fileTree_->selectedPaths();
+    if (selection.isEmpty())
+        return;
+    const auto deletion = explorerController_->prepareDeletion(selection);
+    if (deletion.entries.isEmpty())
+        return;
+    QStringList paths;
+    QSet<quint64> dirtyDocuments;
+    for (const auto& entry : deletion.entries) {
+        paths.append(entry.path);
+        for (const auto& document : editorSessionController_->documentsAffectedByPath(entry.path))
+            if (document.modified)
+                dirtyDocuments.insert(document.documentId.value());
+    }
+    const auto dirtyCount = static_cast<int>(dirtyDocuments.size());
     if (dirtyCount > 0) {
 #ifdef Q_OS_WIN
         const QString primaryText = tr("Move to Recycle Bin");
 #else
         const QString primaryText = tr("Move to Trash");
 #endif
-        const QFileInfo selected(path);
         QString message;
-        if (selected.isDir()) {
-            message = dirtyCount == 1
-                          ? tr("You are deleting the folder %1 with unsaved changes in 1 file.")
-                                .arg(selected.fileName())
-                          : tr("You are deleting the folder %1 with unsaved changes in %2 files.")
-                                .arg(selected.fileName())
-                                .arg(dirtyCount);
+        if (paths.size() > 1) {
+            message = tr("The selected items contain %n file(s) with unsaved changes.", nullptr,
+                         dirtyCount);
         } else {
-            message = tr("You are deleting %1 with unsaved changes.").arg(selected.fileName());
+            const QFileInfo selected(paths.constFirst());
+            message =
+                selected.isDir()
+                    ? tr("The folder %1 contains %n file(s) with unsaved changes.", nullptr,
+                         dirtyCount)
+                          .arg(selected.fileName())
+                    : tr("You are deleting %1 with unsaved changes.").arg(selected.fileName());
         }
         message += tr("\n\nYour unsaved changes will be lost if you continue.");
         if (ConfirmationDialog::ask(this, tr("Delete"), message, primaryText, {}, tr("Cancel")) !=
@@ -3317,7 +3379,10 @@ void MainWindow::requestExplorerDelete() {
             return;
         }
     }
-    explorerController_->requestDelete();
+    fileSystemModel_->withDirectoryWatchesPaused(paths, [&] {
+        editorArea_->withFileWatchesPaused(paths,
+                                           [&] { explorerController_->deleteEntries(deletion); });
+    });
 }
 
 void MainWindow::showExplorerEdit(const ExplorerEditRequest& request) {
@@ -4006,7 +4071,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
     if (explorerEvent && event->type() == QEvent::KeyPress && !fileTree_->hasInlineEditor()) {
         const auto* keyEvent = static_cast<QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_Delete && keyEvent->modifiers() == Qt::NoModifier) {
+        if (keyEvent->matches(QKeySequence::Delete) ||
+            (keyEvent->key() == Qt::Key_Delete && keyEvent->modifiers() == Qt::NoModifier)) {
             requestExplorerDelete();
             return true;
         }

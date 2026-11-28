@@ -84,6 +84,20 @@ ExplorerTreeView::ExplorerTreeView(ExplorerFileSystemModel& model, QWidget* pare
     : QTreeView(parent), files_(model) {
     setModel(&model);
     setItemDelegate(new ExplorerItemDelegate(*this));
+    setSelectionMode(ExtendedSelection);
+    setSelectionBehavior(SelectRows);
+    setDragDropMode(DragDrop);
+    setDropIndicatorShown(false);
+    connect(this, &QTreeView::clicked, this, [this](const QModelIndex& index) {
+        if (!selectingWithModifier_)
+            emit entryClicked(index);
+    });
+    expandOnDrag_.setSingleShot(true);
+    expandOnDrag_.setInterval(650);
+    connect(&expandOnDrag_, &QTimer::timeout, this, [this] {
+        if (dropFolder_.isValid() && dropFolder_ != rootIndex())
+            expand(dropFolder_);
+    });
     connect(&model, &ExplorerFileSystemModel::temporaryEntryInvalidated, this, [this] {
         inlineEditIndex_ = QPersistentModelIndex{};
         inlineEditor_.clear();
@@ -144,6 +158,16 @@ bool ExplorerTreeView::isInlineEditing(const QModelIndex& index) const {
     return inlineEditIndex_.isValid() && inlineEditIndex_ == index;
 }
 
+QStringList ExplorerTreeView::selectedPaths() const {
+    QStringList paths;
+    for (const auto& row : selectionModel()->selectedRows()) {
+        const auto path = files_.filePath(row);
+        if (!path.isEmpty() && row != rootIndex())
+            paths.append(path);
+    }
+    return paths;
+}
+
 void ExplorerTreeView::registerInlineEditor(QLineEdit* editor) {
     inlineEditor_ = editor;
     connect(editor, &QLineEdit::textChanged, this, [this](const QString& text) {
@@ -174,6 +198,12 @@ void ExplorerTreeView::mouseMoveEvent(QMouseEvent* event) {
     QTreeView::mouseMoveEvent(event);
     if (previous != hoveredIndex_)
         viewport()->update();
+}
+
+void ExplorerTreeView::mousePressEvent(QMouseEvent* event) {
+    selectingWithModifier_ =
+        event->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier);
+    QTreeView::mousePressEvent(event);
 }
 
 void ExplorerTreeView::leaveEvent(QEvent* event) {
@@ -207,7 +237,7 @@ void ExplorerTreeView::drawRow(QPainter* painter, const QStyleOptionViewItem& op
     const bool dark = qApp->property("litecodeDarkTheme").toBool();
     const ThemeTokens theme = Theme::tokens(dark);
     const bool temporary = files_.isTemporaryEntry(index);
-    if (!temporary && currentIndex() == index) {
+    if (!temporary && (selectionModel()->isSelected(index) || dropFolder_ == index)) {
         rowBackground = theme.listSelectionBackground;
     } else if (!temporary && hoveredIndex_ == index) {
         rowBackground = theme.listHoverBackground;

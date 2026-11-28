@@ -16,6 +16,7 @@
 #include <QMap>
 #include <QSet>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -112,6 +113,7 @@ class EditorArea final : public QWidget {
     void markDocumentDeleted(core::DocumentId documentId);
     void resumeWatching(core::DocumentId documentId);
     void rebindPaths(const QString& previousPath, const QString& path);
+    void withFileWatchesPaused(const QStringList& sources, const std::function<void()>& operation);
     [[nodiscard]] QVector<EditorDocumentInfo> documents() const;
     [[nodiscard]] editor::DocumentModelStore& documentModels() { return documentModels_; }
     [[nodiscard]] bool hasDocumentEditor(core::DocumentId id) const {

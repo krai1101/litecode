@@ -110,6 +110,8 @@ add_library(litecode_ui STATIC
     controllers/WorkbenchController.cpp
     controllers/WorkbenchController.h
     explorer/ExplorerTreeView.cpp
+    explorer/ExplorerClipboard.cpp
+    explorer/ExplorerDragAndDrop.cpp
     explorer/ExplorerTreeView.h
     explorer/ExplorerFileSystemModel.cpp
     explorer/ExplorerFileSystemModel.h
