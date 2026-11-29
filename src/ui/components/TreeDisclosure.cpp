@@ -1,5 +1,6 @@
 #include "ui/components/TreeDisclosure.h"
 #include "ui/ThemedIcon.h"
+#include "ui/components/ComponentTokens.h"
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPersistentModelIndex>
@@ -65,8 +66,15 @@ void enableTreeRowDisclosure(QTreeView& tree, std::function<bool(const QModelInd
 }
 
 void paintTreeRowHighlight(QPainter& painter, const QRect& row, const QColor& color) {
-    if (color.isValid())
-        painter.fillRect(row, color);
+    if (!color.isValid() || row.isEmpty())
+        return;
+    constexpr int radius = ComponentMetrics{}.radiusSmall;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(row), radius, radius);
+    painter.restore();
 }
 
 void paintTreeDisclosure(QPainter& painter, const QRect& branch, bool expanded, bool dark) {

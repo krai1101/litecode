@@ -102,6 +102,7 @@ add_executable(litecode_codex_presentation_tests tst_codex_presentation.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexAttachmentStore.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexTurnPresentation.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexWorkLayout.cpp
+    ${PROJECT_SOURCE_DIR}/extensions/codex/CodexUsageLayout.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexViewLayout.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexAuthLayout.cpp
     ${PROJECT_SOURCE_DIR}/extensions/codex/CodexHistoryWindow.cpp

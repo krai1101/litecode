@@ -38,17 +38,27 @@ QString ComponentStyleSheets::terminalAndPanel(const ThemeTokens& tokens) {
             border-radius: 0; padding: 4px 0; min-height: 20px;
         }
         QToolButton#terminalToolButton {
-            background: transparent; border: 0; border-radius: 3px; color: @muted;
+            background: transparent; border: 0; color: @muted;
             min-width: 25px; min-height: 23px; padding: 0;
         }
         QToolButton#terminalToolButton::menu-indicator { image: none; width: 0; }
-        QToolButton#terminalToolButton:hover { background: @hover; color: @foreground; }
         QToolButton#terminalDropdownButton {
             background: transparent; border: 0; color: @muted;
             min-width: 14px; max-width: 14px; min-height: 23px; padding: 0;
         }
         QToolButton#terminalDropdownButton::menu-indicator { image: none; width: 0; }
-        QToolButton#terminalDropdownButton:hover { background: transparent; color: @foreground; }
+        QToolButton#terminalToolButton, QToolButton#terminalDropdownButton,
+        QToolButton#panelMaximize, QToolButton#panelClose {
+            border-radius: @smallRadiusPx;
+        }
+        QToolButton#terminalToolButton:enabled:hover, QToolButton#terminalDropdownButton:enabled:hover,
+        QToolButton#panelMaximize:enabled:hover, QToolButton#panelClose:enabled:hover {
+            background: @titleBarControlHover; color: @foreground;
+        }
+        QToolButton#terminalToolButton:pressed, QToolButton#terminalDropdownButton:pressed,
+        QToolButton#panelMaximize:pressed, QToolButton#panelClose:pressed {
+            background: @pressed;
+        }
         QAbstractScrollArea#terminalOutput {
             background: @panel; color: @foreground;
         }

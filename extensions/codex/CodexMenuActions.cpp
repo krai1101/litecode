@@ -7,7 +7,8 @@
 namespace litecode::codex {
 bool CodexViewProvider::handleMenuAction(const extensions::NativeViewEvent& event) {
     if ((!event.controlId.startsWith("codex.menu.") &&
-         !event.controlId.startsWith("codex.localMenu.")) || event.type != "clicked")
+         !event.controlId.startsWith("codex.localMenu.") &&
+         !event.controlId.startsWith("codex.usageLimit.")) || event.type != "clicked")
         return false;
     const auto id = event.controlId.section('.', -1);
     if (id.startsWith("copy") && (session_.threadId().isEmpty() || session_.opening()))
@@ -44,6 +45,12 @@ bool CodexViewProvider::handleMenuAction(const extensions::NativeViewEvent& even
         session_.signIn();
     else if (id == "cancelSignIn")
         session_.cancelSignIn();
+    else if (id == "upgrade")
+        context_.env().openExternal(QUrl("https://chatgpt.com/pricing/"));
+    else if (id == "resetUsage")
+        session_.resetUsage();
+    else if (id == "learnUsage")
+        context_.env().openExternal(QUrl("https://chatgpt.com/codex/pricing/"));
     else if (id == "shortcuts")
         context_.commands().executeCommand("workbench.action.openGlobalKeybindings")
             .onFailed(this, [this](const std::exception& error) {

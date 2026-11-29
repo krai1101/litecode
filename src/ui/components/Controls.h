@@ -83,7 +83,7 @@ class ComboBox : public QComboBox {
     void setChoicePresentation(const QStringList& iconPaths, const QStringList& colors);
     void setPopupHelp(const QString& text, const QUrl& url);
     void setDisplayItems(const QStringList& items);
-    void setIconOnly(bool enabled);
+    void setAdaptiveCaption(bool enabled, int minimumRowWidth = 0);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
     [[nodiscard]] virtual QWidget* popupWidget() const;
@@ -94,6 +94,8 @@ class ComboBox : public QComboBox {
     }
 
   protected:
+    static constexpr int CaptionLeftInset = 6;
+    void paintCaptionHover(QPainter& painter) const;
     bool eventFilter(QObject* watched, QEvent* event) override;
     virtual QString displayText() const;
     void paintEvent(QPaintEvent* event) override;
@@ -109,6 +111,8 @@ class ComboBox : public QComboBox {
     void filterPopupChoices(const QString& query);
     int popupExtraHeight() const;
     void refreshChoiceIcons();
+    int expandedCaptionWidth() const;
+    void updateCaptionFit();
 
     QFrame* popup_{};
     QListView* popupView_{};
@@ -122,7 +126,9 @@ class ComboBox : public QComboBox {
     bool hidingPopup_{};
     bool popupWithinWindow_{};
     bool chevronVisible_{true};
-    bool iconOnly_{};
+    bool adaptiveCaption_{};
+    bool captionFits_{true};
+    int minimumCaptionRowWidth_{};
 };
 
 // Compact editor embedded inside an existing row. Unlike Input, it intentionally does not

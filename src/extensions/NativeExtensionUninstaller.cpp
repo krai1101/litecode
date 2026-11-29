@@ -35,6 +35,7 @@ NativeExtensionRemovalResult removeNativeExtension(const QString& library,
                    QFileInfo(package).canonicalFilePath() != package))
         return fail("The extension is outside its managed package folder. No files were removed.");
     QLockFile lock(root.filePath(".install.lock"));
+    lock.setStaleLockTime(0);
     if (!lock.tryLock(0))
         return fail("Another extension package operation is in progress. Try again.");
     if (!loose) {

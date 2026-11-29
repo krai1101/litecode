@@ -24,4 +24,4 @@ set_target_properties(litecode_javascript_debugger_extension PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${package}" RUNTIME_OUTPUT_DIRECTORY "${package}")
 configure_file(README.md "${package}/README.md" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/LICENSE" "${package}/LICENSE" COPYONLY)
-install(DIRECTORY "${package}/" DESTINATION extensions/javascript-debugger USE_SOURCE_PERMISSIONS)
+install(DIRECTORY "${package}/" DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}/javascript-debugger" USE_SOURCE_PERMISSIONS)

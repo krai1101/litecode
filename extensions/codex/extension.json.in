@@ -1,6 +1,7 @@
 {
   "id": "litecode.codex",
   "displayName": "Codex",
+  "publisher": "LiteCode",
   "description": "Use Codex in LiteCode to ask questions about your project, plan changes, and review edits.",
   "icon": "codex.svg",
   "version": "1.0.0",

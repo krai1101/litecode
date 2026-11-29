@@ -24,11 +24,12 @@ NativeControl codexAuthLayout(const CodexViewState& s) {
     auto root = control("codex.auth.root", NativeControlKind::Column);
     root.appearance = NativeControlAppearance::Transcript;
     root.margin = 24;
+    root.contentsMargins = QMargins(24, 24, 24, 38);
     root.spacing = 12;
     auto markRow = control("codex.auth.markRow", NativeControlKind::Row);
     auto mark = action("codex.auth.mark", "", "Codex", false);
-    mark.iconPath = "icons/codex-wordmark.svg";
-    mark.value = 180;
+    mark.iconPath = "icons/codex-home.svg";
+    mark.value = 72;
     mark.appearance = NativeControlAppearance::Plain;
     markRow.children = {spacer("codex.auth.markLeft"), mark, spacer("codex.auth.markRight")};
     auto above = spacer("codex.auth.above");
@@ -57,8 +58,9 @@ NativeControl codexAuthLayout(const CodexViewState& s) {
         auto cancel = action("codex.auth.keyCancel", "Cancel", "Cancel", !s.authBusy);
         auto save = action("codex.auth.keySubmit", "OK", "Sign in with API key", false);
         save.buttonStyle = NativeButtonStyle::Primary;
-        buttons.children = {action("codex.auth.getKey", "Get API Key $(link-external)", "Get API Key"),
-                            spacer("codex.auth.keySpace"), cancel, save};
+        auto getKey = action("codex.auth.getKey", "Get API Key $(link-external)", "Get API Key");
+        getKey.iconSize = 12;
+        buttons.children = {getKey, spacer("codex.auth.keySpace"), cancel, save};
         card.children = {control("codex.auth.keyTitle", NativeControlKind::Label,
                                  "Enter your OpenAI API key"), input, hint, buttons};
         root.children.append(card);
@@ -80,8 +82,10 @@ NativeControl codexAuthLayout(const CodexViewState& s) {
         auto chatgpt = action("codex.auth.chatgpt", "Sign in with ChatGPT", "Sign in with ChatGPT",
                                s.ready && !s.authBusy);
         chatgpt.buttonStyle = NativeButtonStyle::Primary;
+        chatgpt.appearance = NativeControlAppearance::Surface;
         auto apiKey = action("codex.auth.apiKey", "Use API Key", "Use API Key", s.ready && !s.authBusy);
         apiKey.buttonStyle = NativeButtonStyle::Secondary;
+        apiKey.appearance = NativeControlAppearance::Surface;
         auto more = action("codex.auth.more", "More options", "More sign-in options", s.ready);
         more.children = {action("codex.auth.device", "Sign in with a device code", "Use a device code")};
         auto choices = control("codex.auth.choices", NativeControlKind::Column);

@@ -41,8 +41,10 @@ WorkbenchTabs::WorkbenchTabs(TabOverflow overflow, QWidget* parent, QTabBar* bar
         scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll_->setFocusPolicy(Qt::NoFocus);
-        scroll_->horizontalScrollBar()->setObjectName("workbenchTabScroll");
-        scroll_->horizontalScrollBar()->setSingleStep(40);
+        auto* scrollbar = new QScrollBar(Qt::Horizontal);
+        scrollbar->setObjectName("workbenchTabScroll");
+        scroll_->setHorizontalScrollBar(scrollbar);
+        scrollbar->setSingleStep(40);
         scroll_->setWidget(bar_);
         scroll_->viewport()->installEventFilter(this);
         tabArea_ = scroll_;
@@ -99,9 +101,14 @@ QScrollBar* WorkbenchTabs::horizontalScrollBar() const {
 }
 int WorkbenchTabs::addTab(QWidget* page, const QString& text) { return addTab(page, {}, text); }
 int WorkbenchTabs::addTab(QWidget* page, const QIcon& icon, const QString& text) {
-    pages_.append(page);
-    stack_->addWidget(page);
-    const int index = bar_->addTab(icon, text);
+    return insertTab(count(), page, text, icon);
+}
+int WorkbenchTabs::insertTab(int index, QWidget* page, const QString& text, const QIcon& icon) {
+    if (index < 0 || index > count())
+        index = count();
+    pages_.insert(index, page);
+    stack_->insertWidget(index, page);
+    bar_->insertTab(index, icon, text);
     refreshTabs();
     return index;
 }
@@ -174,7 +181,8 @@ void WorkbenchTabs::refreshTabs() {
     if (scroll_) {
         const QSize hint = bar_->sizeHint();
         bar_->resize(hint.width(), hint.height());
-        header_->setFixedHeight(hint.height() + 4);
+        // The overflow scrollbar occupies the tab strip's bottom edge.
+        header_->setFixedHeight(hint.height());
     } else {
         const auto* measured = dynamic_cast<const MeasuredTabBar*>(bar_);
         const auto widthOf = [this, measured](int index) {

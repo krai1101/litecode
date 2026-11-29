@@ -7,6 +7,7 @@
 namespace litecode::extensions {
 struct NativeViewContribution {
     QString id, title, container, containerTitle, location, iconPath, owner, extensionRoot;
+    QString language{};
 };
 class WorkbenchNativeViews final : public QObject {
     Q_OBJECT

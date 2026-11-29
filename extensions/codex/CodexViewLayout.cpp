@@ -131,9 +131,9 @@ NativeControl codexViewLayout(const CodexViewState& s) {
     content.children.append(goal);
     auto footer = control("codex.footer", NativeControlKind::Row);
     footer.contentsMargins = QMargins(0, 0, CodexContentInset, 0);
-    auto account = action("codex.account", "$(device-desktop) Work locally",
-                          s.accountLabel.isEmpty() ? "Account and sign-in" : s.accountLabel);
-    account.children = codexAccountMenu(s, "codex.localMenu.");
+    auto account = action("codex.account", "$(device-desktop) Work locally", "Work locally");
+    account.appearance = NativeControlAppearance::Plain;
+    account.children = codexLocalMenu(s);
     footer.visible = !conversationPending;
     footer.children = {account, spacer("codex.footerSpacer")};
     content.children.append(footer);
@@ -152,6 +152,9 @@ NativeControl codexViewLayout(const CodexViewState& s) {
     auto composer = codexComposerLayout(s);
     composer.visible = !conversationPending && !s.approval;
     root.children.append(codexApprovalLayout(s));
+    auto usageLimit = codexUsageLimitLayout(s);
+    usageLimit.visible = usageLimit.visible && !conversationPending && !s.approval;
+    root.children.append(usageLimit);
     root.children.append(composer);
     if (s.renaming) {
         auto dialog = control("codex.renameDialog", NativeControlKind::Dialog, "Rename chat");

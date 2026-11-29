@@ -17,6 +17,12 @@ QString ComponentStyleSheets::sourceControl(const ThemeTokens& tokens) {
             background: @disabledSurface; color: @disabledForeground; border-color: @border;
         }
         QLabel#scmNotice { color: @error; }
+        QWidget#extensionsPanel QLabel#extensionsInstalledTitle { font-weight: 600; }
+        QWidget#extensionsPanel QLabel#extensionsInstalledCount {
+            background: @badgeBackground; color: @badgeForeground;
+            border-radius: 9px; min-width: 6px; min-height: 18px; padding: 0 6px;
+            font-size: 12px;
+        }
         QLabel#extensionsEmpty { color: @muted; }
         QPlainTextEdit#gitCommitMessage {
             background: @input; color: @foreground; border: 1px solid @inputBorder;
@@ -29,12 +35,12 @@ QString ComponentStyleSheets::sourceControl(const ThemeTokens& tokens) {
             font-size: 13px; padding: 0;
         }
         QTreeWidget#gitChanges::item { height: 22px; padding: 0; border: 0; }
-        QTreeWidget#gitChanges::item:hover { background: @listHoverBackground; }
-        QTreeWidget#gitChanges::item:selected { background: @listSelectionBackground; color: @listSelectionForeground; }
-        QLabel#extensionsInstalled { font-weight: 600; font-size: 11px; padding: 6px 12px; }
+        QTreeWidget#gitChanges::item:hover, QTreeWidget#gitChanges::item:selected {
+            background: transparent;
+        }
         QWidget#sourceControlToolbar QToolButton, QWidget#extensionsToolbar QToolButton {
             padding: 0; min-width: 24px; min-height: 24px;
-            background: transparent; border: 0; border-radius: 3px;
+            background: transparent; border: 0; border-radius: @smallRadiusPx;
         }
         QWidget#sourceControlToolbar QToolButton:hover, QWidget#extensionsToolbar QToolButton:hover { background: @hover; }
     )QSS"),

@@ -1,6 +1,7 @@
 {
   "id": "litecode.javascript-debugger",
   "displayName": "JavaScript Debugger",
+  "publisher": "LiteCode",
   "description": "Debug Node.js programs using Microsoft's JavaScript debugger.",
   "icon": "javascript-debugger.svg",
   "version": "1.0.0",

@@ -14,6 +14,7 @@
 #include "ui/Theme.h"
 #include "ui/components/ChoiceSlider.h"
 #include "ui/components/CircularProgress.h"
+#include "ui/components/PopupSurface.h"
 #include "ui/components/Controls.h"
 #include "ui/components/IconLabelButton.h"
 #include "ui/components/PanelHeader.h"
@@ -63,6 +64,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSlider>
 #include <QStandardPaths>
@@ -433,6 +435,19 @@ class NativeViewTests final : public QObject {
             QTest::keyClick(list, Qt::Key_Escape);
         }
     }
+    void compactChoiceUsesAnIconWhenOptionArtworkIsUnavailable() {
+        ui::components::ChoiceSlider choice;
+        choice.setMinimumWidth(28);
+        choice.resize(90, 28);
+        choice.show();
+        const auto empty = choice.grab().toImage();
+        choice.setDisplayItems({"Medium"});
+        choice.setDescription("First long model name");
+        const auto compact = choice.grab().toImage();
+        QVERIFY(compact != empty);
+        choice.setDescription("Another long model name");
+        QCOMPARE(choice.grab().toImage(), compact);
+    }
     void textApprovalButtonsDoNotInheritCircularSendSizing() {
         NativeControl root;
         root.id = "approval";
@@ -452,9 +467,13 @@ class NativeViewTests final : public QObject {
         permissions.items = {"Ask for approval\nAsk before requesting more access"};
         permissions.itemIconPaths = {":/icons/file.svg"};
         permissions.currentIndex = 0;
-        root.children = {allow, send, permissions};
+        NativeControl actions;
+        actions.id = "actions";
+        actions.kind = NativeControlKind::Row;
+        actions.children = {permissions, allow, send};
+        root.children = {actions};
         ui::NativeViewWidget view;
-        view.resize(400, 200);
+        view.resize(540, 200);
         view.setContent(root, 1);
         view.show();
         auto* allowButton = view.findChild<QAbstractButton*>("allow");
@@ -462,7 +481,20 @@ class NativeViewTests final : public QObject {
         QTRY_VERIFY(allowButton->width() >=
                     allowButton->fontMetrics().horizontalAdvance("Allow once") + 12);
         QVERIFY(sendButton->width() <= 40);
-        QVERIFY(view.findChild<QComboBox*>("permissions")->width() <= 32);
+        auto* selector = view.findChild<QComboBox*>("permissions");
+        QVERIFY(selector->minimumSizeHint().width() <= 32);
+        QTRY_VERIFY(selector->width() >= selector->sizeHint().width());
+        QVERIFY(selector->width() > selector->minimumSizeHint().width());
+        view.resize(440, 200);
+        QTRY_COMPARE(selector->width(), selector->minimumSizeHint().width());
+        view.resize(165, 200);
+        QTRY_COMPARE(selector->width(), selector->minimumSizeHint().width());
+        view.resize(540, 200);
+        QTRY_VERIFY(selector->width() > selector->minimumSizeHint().width());
+        selector->setAttribute(Qt::WA_UnderMouse, false);
+        const auto idle = selector->grab().toImage();
+        selector->setAttribute(Qt::WA_UnderMouse, true);
+        QVERIFY(selector->grab().toImage() != idle);
     }
     void structuredMenusRoundTripAndRouteLeafActionsWithoutLayoutWidgets() {
         NativeControl root;
@@ -2005,12 +2037,19 @@ class NativeViewTests final : public QObject {
             QVERIFY(view.grab().save(qEnvironmentVariable("LITECODE_INLINE_CODE_CAPTURE")));
     }
     void contextRingShowsDetailsOnlyOnHover() {
-        QWidget window;
+        NativeControl progress;
+        progress.id = "contextMeter";
+        progress.kind = NativeControlKind::Progress;
+        progress.appearance = NativeControlAppearance::Plain;
+        progress.value = 44;
+        progress.text = "Context window:\n44% used (56% left)\n207,000 / 475,000 tokens used";
+        progress.toolTip = progress.text;
+        ui::NativeViewWidget window;
+        window.setContent(progress, 1);
         window.resize(360, 200);
-        ui::components::CircularProgress meter(&window);
-        meter.move(120, 140);
-        meter.setValue(44);
-        meter.setDetails("Context window:\n44% used (56% left)\n207k / 475k tokens used");
+        auto* context = window.findChild<QProgressBar*>("contextMeter");
+        QVERIFY(context);
+        auto& meter = *context;
         window.show();
         auto* tip = meter.findChild<QFrame*>("circularProgressTip");
         QVERIFY(tip && !tip->isVisible());
@@ -2027,12 +2066,68 @@ class NativeViewTests final : public QObject {
         QVERIFY(tip->isVisible());
         if (!qEnvironmentVariable("LITECODE_CONTEXT_TIP_CAPTURE").isEmpty())
             QVERIFY(tip->grab().save(qEnvironmentVariable("LITECODE_CONTEXT_TIP_CAPTURE")));
-        QVERIFY(meter.accessibleDescription().contains("207k / 475k"));
+        QVERIFY(meter.accessibleDescription().contains("207,000 / 475,000"));
+        QWidget anchor(&window);
+        anchor.setFixedSize(24, 24);
+        anchor.move(168, 130);
+        const auto positionedTip = [&] {
+            return ui::PopupSurface::anchoredGeometry(anchor, QSize(160, 66), true, true,
+                                                       Qt::AlignHCenter);
+        };
+        const auto windowBounds = QRect(window.mapToGlobal(QPoint{}), window.size());
+        QCOMPARE(positionedTip().center().x(), anchor.mapToGlobal(anchor.rect().center()).x());
+        anchor.move(327, 130);
+        QCOMPARE(positionedTip().right(), windowBounds.right() - 4);
+        progress.value = 50;
+        progress.text = "Context window:\n50% used (50% left)\n237,500 / 475,000 tokens used";
+        progress.toolTip = progress.text;
+        window.setContent(progress, 2);
+        QCOMPARE(window.findChild<QProgressBar*>("contextMeter"), &meter);
+        QVERIFY(tip->isVisible());
+        QVERIFY(tip->findChild<QLabel*>()->text().contains("237,500 / 475,000"));
         QCursor::setPos(window.mapToGlobal(QPoint(5, 5)));
         QTest::mouseMove(&window, QPoint(5, 5));
         QEvent leave(QEvent::Leave);
         QApplication::sendEvent(&meter, &leave);
         QTRY_VERIFY(!tip->isVisible());
+    }
+    void compactModelReleasesSpaceNextToContextRing() {
+        NativeControl root;
+        root.id = "composer";
+        root.appearance = NativeControlAppearance::Composer;
+        root.kind = NativeControlKind::Column;
+        NativeControl row;
+        row.id = "row";
+        row.kind = NativeControlKind::Row;
+        NativeControl spacer;
+        spacer.id = "spacer";
+        spacer.kind = NativeControlKind::Label;
+        spacer.stretch = 1;
+        NativeControl ring;
+        ring.id = "ring";
+        ring.kind = NativeControlKind::Progress;
+        ring.appearance = NativeControlAppearance::Plain;
+        NativeControl group = row;
+        group.id = "picker";
+        NativeControl model;
+        model.id = "effort";
+        model.kind = NativeControlKind::ChoiceSlider;
+        model.text = "A model with a very long display name";
+        model.items = {"Low", "Medium", "High"};
+        model.currentIndex = 1;
+        group.children = {model};
+        row.children = {spacer, ring, group};
+        root.children = {row};
+        ui::NativeViewWidget view;
+        view.resize(500, 100);
+        view.setContent(root, 1);
+        view.show();
+        auto* choice = view.findChild<QComboBox*>("effort");
+        QTRY_VERIFY(choice->width() > choice->minimumSizeHint().width());
+        view.resize(180, 100);
+        QTRY_COMPARE(choice->width(), choice->minimumSizeHint().width());
+        view.resize(500, 100);
+        QTRY_VERIFY(choice->width() > choice->minimumSizeHint().width());
     }
     void sharedChoiceSliderSelectsAndResets() {
         QWidget window;
@@ -2449,6 +2544,14 @@ class NativeViewTests final : public QObject {
         QCOMPARE(inlineCode.font().family(), editorFont.family());
     }
     void importedCodexOwnsItsViewAcrossSeparateHostAndDisablesCleanly() {
+        const auto previousUsageFixture = qgetenv("LITECODE_FIXTURE_USAGE_EXHAUSTED");
+        qputenv("LITECODE_FIXTURE_USAGE_EXHAUSTED", "1");
+        const auto restoreUsageFixture = qScopeGuard([previousUsageFixture] {
+            if (previousUsageFixture.isNull())
+                qunsetenv("LITECODE_FIXTURE_USAGE_EXHAUSTED");
+            else
+                qputenv("LITECODE_FIXTURE_USAGE_EXHAUSTED", previousUsageFixture);
+        });
         QTemporaryDir extensions, workspace;
         QVERIFY(extensions.isValid());
         QVERIFY(workspace.isValid());
@@ -2654,8 +2757,55 @@ class NativeViewTests final : public QObject {
         // Both effort and its nested model selector remain reachable at narrow widths.
         QTRY_VERIFY(window.findChild<QComboBox*>("codex.effort")->isVisible());
         QTRY_COMPARE(window.findChild<QListWidget*>("codex.recentThreads")->count(), 3);
+        const auto usageBannerVisible = [&window] {
+            const auto* banner = window.findChild<QWidget*>("codex.usageLimit");
+            return banner && banner->isVisible();
+        };
+        QTRY_VERIFY(usageBannerVisible());
+        auto* resetUsage = window.findChild<QAbstractButton*>("codex.usageLimit.resetUsage");
+        QVERIFY(resetUsage && resetUsage->isEnabled());
+        const auto* usageDetail = window.findChild<QLabel*>("codex.usageLimit.detail");
+        QVERIFY(usageDetail && usageDetail->text().contains("Your rate limit resets at"));
+        QTest::mouseClick(resetUsage, Qt::LeftButton);
+        QTRY_VERIFY(!usageBannerVisible());
+        auto* local = window.findChild<QAbstractButton*>("codex.account");
+        QVERIFY(local);
+        const bool localHovered = local->underMouse();
+        local->setAttribute(Qt::WA_UnderMouse, false);
+        const auto localIdle = local->grab().toImage();
+        local->setAttribute(Qt::WA_UnderMouse, true);
+        QVERIFY(local->grab().toImage() != localIdle);
+        local->setAttribute(Qt::WA_UnderMouse, localHovered);
+        QTest::mouseClick(local, Qt::LeftButton);
+        auto* localMenu = local->findChild<QMenu*>("codex.account.menu");
+        QTRY_VERIFY(localMenu && localMenu->isVisible());
+        QVERIFY(localMenu->geometry().bottom() < local->mapToGlobal(QPoint{}).y());
+        auto* usage = localMenu->findChild<QAction*>("codex.localMenu.usage");
+        auto* weekly = localMenu->findChild<QAction*>("codex.localMenu.secondary");
+        QVERIFY(usage && weekly);
+        QCOMPARE(usage->text(), QString("Usage remaining 2%"));
+        QVERIFY(!weekly->isVisible());
+        QTest::mouseClick(localMenu, Qt::LeftButton, Qt::NoModifier,
+                          localMenu->actionGeometry(usage).center());
+        QTRY_VERIFY(weekly->isVisible() && localMenu->isVisible());
+        QVERIFY(localMenu->geometry().bottom() < local->mapToGlobal(QPoint{}).y());
+        QCOMPARE(weekly->text(), QString("Weekly\t2%"));
+        for (const auto* id : {"codex.localMenu.upgrade", "codex.localMenu.learnUsage"}) {
+            const auto* link = localMenu->findChild<QAction*>(id);
+            QVERIFY(link && link->isVisible() && !link->icon().isNull());
+            QVERIFY(link->property("uiTrailingIcon").toBool());
+        }
+        QVERIFY(localMenu->rect().contains(localMenu->actionGeometry(weekly)));
+        localMenu->setActiveAction(usage);
+        QTest::keyClick(localMenu, Qt::Key_Space);
+        QTRY_VERIFY(!weekly->isVisible());
+        QTest::keyClick(localMenu, Qt::Key_Escape);
+        auto* codexSidebar = window.findChild<QDockWidget*>("secondarySidebarDock");
+        QVERIFY(codexSidebar);
         for (int width : {360, 600, 900, 460}) {
             window.resize(width, 800);
+            if (width == 900)
+                window.resizeDocks({codexSidebar}, {540}, Qt::Horizontal);
             QTest::qWait(40);
             auto* actions = window.findChild<QWidget*>("codex.actions");
             QVERIFY(actions);
@@ -2676,6 +2826,11 @@ class NativeViewTests final : public QObject {
                 return true;
             };
             QTRY_VERIFY(toolbarFits());
+            if (width == 900) {
+                auto* approval = window.findChild<QComboBox*>("codex.permissions");
+                QVERIFY(approval->sizeHint().width() > approval->minimumSizeHint().width());
+                QVERIFY(approval->width() >= approval->sizeHint().width());
+            }
             for (const auto* id : {"codex.effort", "codex.model", "codex.permissions"}) {
                 if (QString(id) == "codex.model") {
                     QTest::mouseClick(window.findChild<QComboBox*>("codex.effort"), Qt::LeftButton);

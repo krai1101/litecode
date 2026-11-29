@@ -70,11 +70,12 @@ QWidget* NativeViewReconciler::take(const NativeControl& node, QWidget* parent, 
     if (!widget || old == nodes_.cend() || old->kind != node.kind ||
         old->appearance != node.appearance)
         return nullptr;
-    const bool container =
+    const bool canUpdate =
         node.kind == NativeControlKind::Column || node.kind == NativeControlKind::Row ||
-        node.kind == NativeControlKind::Scroll || node.kind == NativeControlKind::ChoiceSlider;
+        node.kind == NativeControlKind::Scroll || node.kind == NativeControlKind::ChoiceSlider ||
+        node.kind == NativeControlKind::Progress;
     exact = !dirty_.contains(node.id) && sameTree(*old, node) && present(node, remaining_);
-    if (!container && !exact)
+    if (!canUpdate && !exact)
         return nullptr;
     if (node.kind == NativeControlKind::Label && widget->parentWidget() &&
         (widget->parentWidget()->property("nativeAppearance") == "card") !=

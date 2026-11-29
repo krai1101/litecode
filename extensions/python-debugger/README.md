@@ -4,8 +4,8 @@ A native C++/Qt extension using LiteCode's shared extension Debug APIs and Micro
 debugpy. Python is installed by the user. debugpy is supplied inside this extension;
 no pip installation or workspace adapter script is required.
 
-Import this package through Extensions, then Enable. Open a saved `.py` file in a
-workspace and press F5. Select Python Debugger and Python File. Run → Open
+Open a saved `.py` file in a workspace and press F5. Select Python Debugger
+and Python File. Run → Open
 Configurations creates a standard `.vscode/launch.json` when needed:
 
 ```json

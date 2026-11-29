@@ -1,6 +1,7 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/PopupPositioner.h"
 #include "ui/TransientScrollBars.h"
+#include "ui/components/ComponentTokens.h"
 #include "ui/components/Controls.h"
 #include "ui/components/IconLabelButton.h"
 #include "ui/components/PopupSurface.h"
@@ -27,7 +28,7 @@ namespace {
 constexpr int popupWidth = 636;
 constexpr int popupEdgeGap = 16;
 constexpr int popupTopGap = 24;
-constexpr int resultRowHeight = 23;
+constexpr int resultRowHeight = components::ComponentMetrics{}.listRowHeight;
 constexpr int maximumVisibleRows = 12;
 } // namespace
 

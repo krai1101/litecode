@@ -38,7 +38,7 @@ class QPluginLoader;
 namespace litecode::extensions {
 class ConfigurationService;
 struct ExtensionInfo {
-    QString id, name, version, path, error, iconPath, description;
+    QString id, name, version, path, error, iconPath, description, publisher;
     bool enabled{}, active{};
     bool uninstalling{};
 };

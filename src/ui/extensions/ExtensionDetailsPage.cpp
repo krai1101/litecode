@@ -60,8 +60,11 @@ ExtensionDetailsPage::ExtensionDetailsPage(extensions::ExtensionManager& manager
     titleFont.setPointSize(22);
     titleFont.setBold(true);
     name_->setFont(titleFont);
-    identity_ = new QLabel(body);
     summary->addWidget(name_);
+    publisher_ = new QLabel(body);
+    publisher_->setObjectName("extensionDetailsPublisher");
+    summary->addWidget(publisher_);
+    identity_ = new QLabel(body);
     summary->addWidget(identity_);
     description_ = new QLabel(body);
     summary->addWidget(description_);
@@ -120,8 +123,8 @@ ExtensionDetailsPage::ExtensionDetailsPage(extensions::ExtensionManager& manager
     });
     documentationLayout->addWidget(readme_);
     content->addWidget(documentation_);
-    for (auto* label : {name_, identity_, description_, installationHeading, heading, status_,
-                        diagnostic_, location_}) {
+    for (auto* label : {name_, publisher_, identity_, description_, installationHeading, heading,
+                        status_, diagnostic_, location_}) {
         label->setTextFormat(Qt::PlainText);
         label->setWordWrap(true);
         label->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -147,6 +150,9 @@ void ExtensionDetailsPage::refresh() {
             enabled_ = extension.enabled;
             setWindowTitle(extension.name);
             name_->setText(extension.name);
+            publisher_->setText(extension.publisher);
+            publisher_->setAccessibleName(tr("Publisher: %1").arg(extension.publisher));
+            publisher_->setVisible(!extension.publisher.isEmpty());
             identity_->setText(extension.id + "  ·  " + extension.version);
             description_->setText(extension.description);
             description_->setVisible(!extension.description.trimmed().isEmpty());
@@ -178,6 +184,7 @@ void ExtensionDetailsPage::refresh() {
         }
     setWindowTitle(id_);
     name_->setText(id_);
+    publisher_->hide();
     identity_->clear();
     description_->hide();
     documentedPackage_.clear();

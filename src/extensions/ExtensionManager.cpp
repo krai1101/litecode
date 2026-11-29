@@ -8,13 +8,13 @@
 #include "extensions/ExtensionSocket.h"
 #include "extensions/ExtensionWireProtocol.h"
 #include "extensions/JsonMessageTransfer.h"
+#include "extensions/NativeExtensionInstaller.h"
 #include "extensions/NativeExtensionUninstaller.h"
 #include "extensions/TextEditorEditWire.h"
 #include "extensions/UriWire.h"
 #include "extensions/WorkspaceEditTransfer.h"
 #include "extensions/WorkspaceEditWire.h"
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
@@ -93,15 +93,6 @@ struct ExtensionManager::Entry {
     bool authenticated{};
     bool stopping{};
 };
-static QByteArray libraryHash(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&file))
-        return {};
-    return hash.result().toHex();
-}
 static QString duplicateContributedCommand(const QJsonObject& candidate, const QJsonObject& other) {
     QSet<QString> ids;
     for (const auto& value : candidate.value("contributes").toObject().value("commands").toArray())
@@ -428,6 +419,9 @@ void ExtensionManager::discover() {
         info.name = entry->manifest.value("displayName").toString();
         info.version = entry->manifest.value("version").toString();
         info.description = entry->manifest.value("description").toString();
+        info.publisher = entry->manifest.value("publisher").toString().trimmed();
+        if (info.publisher.isEmpty() && info.id.contains('.'))
+            info.publisher = info.id.section('.', 0, 0);
         info.error = validateManifest(entry->manifest);
         const auto icon = QFileInfo(file.dir().filePath(entry->manifest.value("icon").toString()))
                               .canonicalFilePath();
@@ -445,10 +439,16 @@ void ExtensionManager::discover() {
                 }
         }
         ids.insert(info.id);
-        entry->trustedHash = settings.value(info.id + "/trustedHash").toByteArray();
-        info.enabled =
-            info.error.isEmpty() && settings.value(info.id + "/enabled", false).toBool() &&
-            !entry->trustedHash.isEmpty() && entry->trustedHash == libraryHash(info.path);
+        const auto enabledKey = info.id + "/enabled";
+        const bool hasExplicitState = settings.contains(enabledKey);
+        if (hasExplicitState)
+            entry->trustedHash = settings.value(info.id + "/trustedHash").toByteArray();
+        else if (file.dir().dirName() == info.id + '-' + info.version &&
+                 file.dir().absolutePath() != root.absolutePath())
+            entry->trustedHash = defaultEnabledExtensionHash(info.path);
+        info.enabled = info.error.isEmpty() && settings.value(enabledKey, true).toBool() &&
+                       !entry->trustedHash.isEmpty() &&
+                       entry->trustedHash == extensionLibraryHash(info.path);
         entries_.push_back(std::move(entry));
     }
     QHash<QString, Entry*> contributedCommandOwners;
@@ -540,7 +540,8 @@ QVector<NativeViewContribution> ExtensionManager::nativeViewContributions() cons
                     result.append({id, view.value("name").toString(), containerId,
                                    container.value("title").toString(), it.key(),
                                    container.value("icon").toString(), entry->info.id,
-                                   QFileInfo(entry->info.path).absolutePath()});
+                                   QFileInfo(entry->info.path).absolutePath(),
+                                   container.value("language").toString()});
                 }
             }
     }
@@ -570,7 +571,7 @@ bool ExtensionManager::activate(Entry& entry) {
     }
     entry.transitioning = true;
     auto finishTransition = qScopeGuard([&entry] { entry.transitioning = false; });
-    if (entry.trustedHash.isEmpty() || libraryHash(entry.info.path) != entry.trustedHash) {
+    if (entry.trustedHash.isEmpty() || extensionLibraryHash(entry.info.path) != entry.trustedHash) {
         entry.info.error = "Extension binary changed. Restart and approve the new binary.";
         return false;
     }
@@ -1916,7 +1917,7 @@ bool ExtensionManager::setEnabled(const QString& id, bool enabled) {
         QDir().mkpath(directory_);
         QSettings settings(QDir(directory_).filePath("enabled.ini"), QSettings::IniFormat);
         if (enabled) {
-            entry->trustedHash = libraryHash(entry->info.path);
+            entry->trustedHash = extensionLibraryHash(entry->info.path);
             if (entry->trustedHash.isEmpty())
                 return false;
             settings.setValue(id + "/trustedHash", entry->trustedHash);

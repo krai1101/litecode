@@ -1538,7 +1538,7 @@ void MainWindow::registerSidebarContainers() {
 void MainWindow::buildExtensions() {
     auto* panel = new ExtensionsPanel(commands_, workspacePages_);
     auto* nativeViews = new NativeViewService(panel->manager()->nativeViews(), *this, activityBar_,
-                                              panel, nullptr, sidebars_);
+                                              panel, nullptr, sidebars_, editorArea_);
     nativeViews->setCodeFont(editorCodeFont());
     connect(titleBar_, &WorkbenchTitleBar::toggleSecondarySidebarRequested, this,
             [this] { sidebars_->toggle(SidebarService::Location::Secondary); });
@@ -1635,7 +1635,7 @@ void MainWindow::buildExtensions() {
     QFont outputFont(settings_.editorFontFamily());
     outputFont.setPixelSize(settings_.editorFontSize());
     outputPanel_->setTextFont(outputFont);
-    bottomTabs_->addTab(outputPanel_, tr("Output"));
+    bottomTabs_->insertTab(0, outputPanel_, tr("Output"));
     connect(&output, &extensions::WorkbenchOutput::revealRequested, this,
             [this](const QString& id, bool preserveFocus) {
                 const QPointer<QWidget> focus(QApplication::focusWidget());
@@ -2518,7 +2518,7 @@ void MainWindow::buildBottomPanel() {
     debugConsoleTools_ =
         components::createTextPanelTools(*debugConsole_, "debugConsole", bottomTabs_);
     debugConsoleTools_->hide();
-    bottomTabs_->addTab(debugConsolePage_, tr("Debug Console"));
+    bottomTabs_->insertTab(0, debugConsolePage_, tr("Debug Console"));
     connect(terminalPanel_, &TerminalPanel::closePanelRequested, workbenchController_,
             [this] { workbenchController_->setBottomPanelVisible(false); });
     connect(terminalPanel_, &TerminalPanel::toggleMaximizeRequested, this,

@@ -16,6 +16,9 @@ QString ExtensionManager::validateManifest(const QJsonObject& manifest) {
         return "Expected id publisher.name.";
     if (manifest.value("displayName").toString().trimmed().isEmpty())
         return "Missing displayName.";
+    if (manifest.contains("publisher") &&
+        manifest.value("publisher").toString().trimmed().isEmpty())
+        return "Expected publisher name.";
     static const QRegularExpression versionPattern("^[0-9]+\\.[0-9]+\\.[0-9]+$");
     if (!versionPattern.match(manifest.value("version").toString()).hasMatch())
         return "Expected version major.minor.patch.";

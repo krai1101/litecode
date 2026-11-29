@@ -16,7 +16,7 @@
         <file alias="debug-step-over.svg">icons/codicon-debug-step-over.svg</file>
         <file alias="debug-step-into.svg">icons/codicon-debug-step-into.svg</file>
         <file alias="debug-step-out.svg">icons/codicon-debug-step-out.svg</file>
-        <file alias="extensions.svg">icons/extensions-plug.svg</file>
+        <file alias="extensions.svg">icons/codicon-extensions.svg</file>
         <file alias="diff-document.svg">icons/diff-document.svg</file>
         <file alias="litecode.svg">icons/litecode.svg</file>
         <file alias="arrow-left.svg">icons/arrow-left.svg</file>

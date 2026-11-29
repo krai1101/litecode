@@ -55,10 +55,10 @@ class ExtensionsPanel final : public QWidget {
     QString directory_;
     bool importing_{};
     QLabel* importStatus_{};
+    QLabel* installedCount_{};
     extensions::ExtensionManager* manager_{};
     QListWidget* list_{};
     QLineEdit* filter_{};
-    QLabel* installed_{};
     QLabel* empty_{};
 };
 } // namespace litecode::ui

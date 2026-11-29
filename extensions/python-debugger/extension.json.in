@@ -1,6 +1,7 @@
 {
   "id": "litecode.python-debugger",
   "displayName": "Python Debugger",
+  "publisher": "LiteCode",
   "description": "Python debugging with extension-owned debugpy and your installed Python interpreter.",
   "version": "1.0.0",
   "apiVersion": 25,

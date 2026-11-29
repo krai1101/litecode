@@ -1,0 +1,17 @@
+{
+  "id": "litecode.markdown",
+  "displayName": "Markdown",
+  "publisher": "LiteCode",
+  "description": "Preview Markdown while editing the source.",
+  "icon": "markdown.svg",
+  "version": "1.0.0",
+  "apiVersion": 25,
+  "qtVersion": "@Qt6Core_VERSION@",
+  "architecture": "@MARKDOWN_ARCH@",
+  "activationEvents": ["onCommand:markdown.showPreview", "onView:markdown.preview"],
+  "contributes": {
+    "commands": [{"command": "markdown.showPreview", "title": "Open Preview", "category": "Markdown"}],
+    "viewsContainers": {"editor": [{"id": "litecode.markdown", "title": "Markdown", "language": "markdown"}]},
+    "views": {"litecode.markdown": [{"id": "markdown.preview", "name": "Markdown", "type": "native"}]}
+  }
+}

@@ -23,6 +23,7 @@ add_library(litecode_codex_extension MODULE CodexExtension.cpp CodexViewProvider
     CodexHistoryWindow.cpp CodexHistoryWindow.h CodexConversationLayout.cpp CodexHistoryLayout.cpp CodexTurnActions.cpp CodexTurnActions.h)
 target_sources(litecode_codex_extension PRIVATE CodexViewSnapshot.cpp CodexViewActions.cpp CodexComposerActions.cpp CodexModelSelection.cpp CodexDiffDocuments.cpp CodexDiffDocuments.h)
 target_sources(litecode_codex_extension PRIVATE CodexApprovalActions.cpp CodexApprovalLayout.cpp)
+target_sources(litecode_codex_extension PRIVATE CodexUsageLayout.cpp)
 target_sources(litecode_codex_extension PRIVATE CodexThreadLink.cpp CodexThreadLink.h CodexLinkActions.cpp CodexMenuLayout.cpp CodexMenuActions.cpp CodexTurnPresentation.h CodexTurnPresentation.cpp
     CodexWorkLayout.cpp CodexChangesLayout.cpp CodexViewIcons.h CodexViewIcons.cpp
     CodexAttachmentStore.h CodexAttachmentStore.cpp)
@@ -42,7 +43,14 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/assets/ATTRIBUTION.md "${_codex_exten
 foreach(_notice CODEX-APACHE-2.0.txt CODEX-NOTICE.txt CODEX-ZSH.txt)
     configure_file("${PROJECT_SOURCE_DIR}/licenses/${_notice}" "${_codex_extension_directory}/licenses/${_notice}" COPYONLY)
 endforeach()
-add_custom_command(TARGET litecode_codex_extension POST_BUILD
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/runtime-version.txt"
+    CONTENT "${LITECODE_CODEX_VERSION}\n")
+set(_codex_staged_runtime "${_codex_extension_directory}/runtime")
+set(_codex_runtime_executable "${_codex_staged_runtime}/bin/codex${CMAKE_EXECUTABLE_SUFFIX}")
+add_custom_command(OUTPUT "${_codex_runtime_executable}"
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/runtime-version.txt"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${LITECODE_CODEX_DIRECTORY}" "${_codex_extension_directory}/runtime"
     COMMENT "Staging the extension-owned Codex runtime" VERBATIM)
-install(DIRECTORY "${_codex_extension_directory}/" DESTINATION extensions/codex USE_SOURCE_PERMISSIONS)
+add_custom_target(litecode_codex_runtime DEPENDS "${_codex_runtime_executable}")
+add_dependencies(litecode_codex_extension litecode_codex_runtime)
+install(DIRECTORY "${_codex_extension_directory}/" DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}/codex" USE_SOURCE_PERMISSIONS)

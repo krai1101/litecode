@@ -105,17 +105,15 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
             background: @buttonHover; color: @buttonForeground;
         }
 
-        QLabel[uiComponent="choiceTitle"] { color: @inputFocusBorder; font-weight: 600; }
+        QLabel[uiComponent="choiceTitle"] {
+            color: @inputFocusBorder; font-size: 14px; font-weight: 600;
+        }
         QLabel[uiComponent="choiceDescription"] { color: @overlayMuted; font-size: 12px; }
         QSlider[uiComponent="choiceSlider"]::groove:horizontal {
-            height: 8px; background: @listHover; border-radius: 4px;
-        }
-        QSlider[uiComponent="choiceSlider"]::sub-page:horizontal {
-            background: @inputFocusBorder; border-radius: 4px;
+            height: 20px; background: transparent;
         }
         QSlider[uiComponent="choiceSlider"]::handle:horizontal {
-            background: @inputBackground; border: 1px solid @inputBorder;
-            width: 20px; margin: -7px 0; border-radius: 10px;
+            width: 24px; margin: -2px 0; background: transparent;
         }
         QComboBox[modernComboBox="true"] {
             background: @dropdownBackground; color: @dropdownForeground;
@@ -139,7 +137,8 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
             border: 0; border-radius: 0;
         }
         QWidget[uiComponent="comboPopup"] QAbstractItemView[uiComponent="list"]::item {
-            height: 22px; min-height: 22px; padding: 0 8px; border: 0; border-radius: 3px;
+            height: 22px; min-height: 22px; padding: 0 8px; border: 0;
+            border-radius: @controlRadiusPx;
         }
         QWidget[uiComponent="comboPopup"] QAbstractItemView[uiComponent="list"]::item:selected {
             background: @listHover; color: @dropdownForeground;
@@ -151,7 +150,8 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
             selection-background-color: @listSelection; selection-color: @listForeground;
         }
         *[uiComponent="list"]::item {
-            border: 0; min-height: @listRowHeightPx; padding: 1px @spacingMediumPx;
+            border: 0; border-radius: @controlRadiusPx;
+            min-height: @listRowHeightPx; padding: 1px @spacingMediumPx;
         }
         *[uiComponent="list"]::item:hover { background: @listHover; }
         *[uiComponent="list"]::item:selected {
@@ -188,7 +188,7 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
         }
         QMenu::item, QWidget[uiComponent="comboPopup"] QAbstractItemView[menuRows="true"]::item {
             height: @listRowHeightPx; min-height: @listRowHeightPx;
-            padding: 0 30px 0 @horizontalPaddingPx; border-radius: 3px;
+            padding: 0 30px 0 @horizontalPaddingPx; border-radius: @controlRadiusPx;
         }
         QMenu[uiMenuStyle="popover"] { border-radius: 14px; padding: 4px 12px; }
         QMenu::item:selected,
@@ -198,7 +198,8 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
             background: @menuSelectionBackground; color: @menuSelectionForeground;
         }
         QPushButton[uiComponent="menuAction"] {
-            background: transparent; color: @overlayForeground; border: 0; border-radius: 3px;
+            background: transparent; color: @overlayForeground; border: 0;
+            border-radius: @controlRadiusPx;
             min-height: @listRowHeightPx; padding: 0 @horizontalPaddingPx; text-align: left;
         }
         QFrame[uiComponent="menuSeparator"] { background: @menuSeparatorBackground; border: 0; }
@@ -224,6 +225,7 @@ QString componentStyleSheet(const ComponentTokens& tokens) {
             background: @overlayBackground; border: 1px solid @overlayBorder;
             border-radius: @surfaceRadiusPx;
         }
+        QFrame[uiComponent="popup"][choicePopupSurface="true"] { border-radius: 14px; }
     )QSS");
 
     const auto px = [](int value) { return QStringLiteral("%1px").arg(value); };

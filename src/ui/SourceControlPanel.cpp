@@ -98,9 +98,10 @@ class ChangeDelegate final : public QStyledItemDelegate {
         const bool hovered = option.state & QStyle::State_MouseOver;
         painter->save();
         painter->setClipRect(option.rect);
-        painter->fillRect(option.rect, selected  ? theme.listSelectionBackground
-                                       : hovered ? theme.listHoverBackground
-                                                 : theme.sidebarSurface);
+        components::paintTreeRowHighlight(*painter, option.rect.adjusted(4, 0, -4, 0),
+                                          selected  ? theme.listSelectionBackground
+                                          : hovered ? theme.listHoverBackground
+                                                    : QColor{});
         if (!index.parent().isValid()) {
             auto font = option.font;
             font.setPixelSize(13);

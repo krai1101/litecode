@@ -2,6 +2,7 @@
 #include "CodexApproval.h"
 #include "CodexExecutionPolicy.h"
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QSet>
 #include <extensions/NativeViewApi.h>
 namespace litecode::codex {
@@ -41,6 +42,9 @@ struct CodexViewState {
     QString openError;
     bool ready{}, hasOlder{};
     QString title, accountLabel, accountKind, goalLabel, goalObjective;
+    QString planType;
+    QJsonObject rateLimits;
+    bool resettingUsage{};
     bool signedIn{}, signingIn{};
     bool accountKnown{}, accountChecking{}, requiresAuth{true}, authBusy{}, apiKeyEntry{}, confirmingLogout{};
     QString deviceCode;
@@ -60,8 +64,10 @@ struct CodexViewState {
 };
 QString codexPromptText(const CodexTurnView& turn, const CodexViewState& state);
 QVector<extensions::NativeControl> codexConversationMenu(const CodexViewState& state);
-QVector<extensions::NativeControl> codexAccountMenu(const CodexViewState& state,
-                                                       const QString& prefix = "codex.menu.");
+QVector<extensions::NativeControl> codexAccountMenu(const CodexViewState& state);
+QVector<extensions::NativeControl> codexLocalMenu(const CodexViewState& state);
+QJsonObject codexRateLimitBucket(const QJsonObject& limits);
+extensions::NativeControl codexUsageLimitLayout(const CodexViewState& state);
 extensions::NativeControl codexConversationLayout(const CodexViewState& state);
 int codexActivityGroupStart(const CodexTurnView& turn, int index);
 bool codexProgressVisible(const CodexTurnView& turn, const CodexViewState& state, int index);

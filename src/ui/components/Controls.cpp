@@ -262,6 +262,7 @@ ComboBox::ComboBox(QWidget* parent) : QComboBox(parent) {
     setProperty("modernComboBox", true);
     setStyle(sharedWorkbenchStyle());
     setCursor(Qt::PointingHandCursor);
+    installEventFilter(this);
     setMaxVisibleItems(12);
     setMinimumWidth(100);
     setProperty("litecodeChevronResource", ":/icons/chevron-down.svg");
@@ -322,6 +323,12 @@ ComboBox::ComboBox(QWidget* parent) : QComboBox(parent) {
     scrollBar->setProperty("scrollbarActive", true);
     refresh(*scrollBar);
     connect(popupView_, &QListView::clicked, this, &ComboBox::choosePopupIndex);
+    connect(this, &QComboBox::currentIndexChanged, this, [this] {
+        if (adaptiveCaption_) {
+            updateGeometry();
+            updateCaptionFit();
+        }
+    });
 }
 
 void ComboBox::setPopupSearch(const QString& placeholder) {
@@ -459,8 +466,8 @@ void ComboBox::setPopupHelp(const QString& text, const QUrl& url) {
 }
 QSize ComboBox::sizeHint() const {
     auto size = QComboBox::sizeHint();
-    if (iconOnly_) {
-        size.setWidth(28);
+    if (adaptiveCaption_) {
+        size.setWidth(captionFits_ ? expandedCaptionWidth() : 28);
         return size;
     }
     if (currentText().contains('\n')) {
@@ -472,20 +479,55 @@ QSize ComboBox::sizeHint() const {
     return size;
 }
 QSize ComboBox::minimumSizeHint() const {
-    if (iconOnly_)
-        return sizeHint();
+    if (adaptiveCaption_)
+        return QSize(28, sizeHint().height());
     return currentText().contains('\n') ? sizeHint() : QComboBox::minimumSizeHint();
 }
 QWidget* ComboBox::popupWidget() const { return popup_; }
-void ComboBox::setIconOnly(bool enabled) {
-    if (iconOnly_ == enabled)
+void ComboBox::setAdaptiveCaption(bool enabled, int minimumRowWidth) {
+    if (adaptiveCaption_ == enabled && minimumCaptionRowWidth_ == minimumRowWidth)
         return;
-    iconOnly_ = enabled;
+    adaptiveCaption_ = enabled;
+    minimumCaptionRowWidth_ = minimumRowWidth;
+    captionFits_ = true;
+    if (auto* row = parentWidget()) {
+        if (enabled)
+            row->installEventFilter(this);
+        else
+            row->removeEventFilter(this);
+    }
     updateGeometry();
     update();
 }
 
+int ComboBox::expandedCaptionWidth() const {
+    return qMax(28, fontMetrics().horizontalAdvance(displayText()) + 2 * CaptionLeftInset);
+}
+
+void ComboBox::updateCaptionFit() {
+    auto* row = parentWidget();
+    auto* layout = row ? qobject_cast<QBoxLayout*>(row->layout()) : nullptr;
+    if (!layout || layout->indexOf(this) < 0 ||
+        (layout->direction() != QBoxLayout::LeftToRight &&
+         layout->direction() != QBoxLayout::RightToLeft))
+        return;
+    const int otherControlsWidth = layout->sizeHint().width() - sizeHint().width();
+    const int requiredWidth =
+        qMax(minimumCaptionRowWidth_, otherControlsWidth + expandedCaptionWidth());
+    const bool fits = requiredWidth <= row->contentsRect().width();
+    if (fits != captionFits_) {
+        captionFits_ = fits;
+        updateGeometry();
+        update();
+    }
+}
+
 bool ComboBox::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == this && (event->type() == QEvent::Enter || event->type() == QEvent::Leave))
+        update();
+    if (adaptiveCaption_ && watched == parentWidget() &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest))
+        updateCaptionFit();
     if (watched == popup_ && event->type() == QEvent::Hide && !hidingPopup_)
         QComboBox::hidePopup();
     if ((watched == popupView_ || watched == popupSearch_) && event->type() == QEvent::KeyPress) {
@@ -622,9 +664,33 @@ void ComboBox::hidePopup() {
 }
 
 QString ComboBox::displayText() const { return currentText().section('\n', 0, 0); }
+void ComboBox::paintCaptionHover(QPainter& painter) const {
+    if (!isEnabled() || !underMouse())
+        return;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Theme::tokens(qApp->property("litecodeDarkTheme").toBool()).hover);
+    painter.drawRoundedRect(rect().adjusted(0, 1, 0, -1), height() / 2.0, height() / 2.0);
+    painter.restore();
+}
+
 void ComboBox::paintEvent(QPaintEvent* event) {
-    if (iconOnly_ && !isEditable()) {
+    if (adaptiveCaption_ && !isEditable()) {
         QPainter painter(this);
+        paintCaptionHover(painter);
+        if (captionFits_ && width() >= expandedCaptionWidth() && !displayText().isEmpty()) {
+            auto color = itemData(currentIndex(), Qt::ForegroundRole).value<QColor>();
+            // The composer caption is small text on a light surface.
+            if (color.isValid() && !qApp->property("litecodeDarkTheme").toBool())
+                color = color.darker(150);
+            const auto group = isEnabled() ? palette().currentColorGroup() : QPalette::Disabled;
+            painter.setPen(isEnabled() && color.isValid() ? color
+                                                          : palette().color(group, QPalette::Text));
+            painter.drawText(rect().adjusted(CaptionLeftInset, 0, -CaptionLeftInset, 0),
+                             Qt::AlignVCenter | Qt::AlignLeft, displayText());
+            return;
+        }
         const QSize extent = iconSize().boundedTo(QSize(16, 16));
         const QRect bounds(QPoint((width() - extent.width()) / 2, (height() - extent.height()) / 2),
                            extent);
@@ -644,8 +710,8 @@ void ComboBox::paintEvent(QPaintEvent* event) {
             option.palette.setColor(QPalette::WindowText, selectedColor);
         }
         option.currentText = displayText();
-        // Prefer an identifiable icon to a chopped caption on compact toolbars.
-        if (!itemIcon(currentIndex()).isNull() &&
+        // Prefer the icon to a partial caption on a compact toolbar.
+        if (!option.currentIcon.isNull() &&
             width() < fontMetrics().horizontalAdvance(option.currentText) + 50)
             option.currentText.clear();
         caption.drawComplexControl(QStyle::CC_ComboBox, option);

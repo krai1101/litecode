@@ -21,7 +21,7 @@ QString ComponentStyleSheets::editorChrome(const ThemeTokens& tokens) {
         QTabBar#editorTabBar {
             background: @sidebar; border: 0; border-bottom: 1px solid @border;
         }
-        QScrollBar#workbenchTabScroll {
+        QScrollBar#workbenchTabScroll:horizontal {
             background: transparent; border: 0; height: 4px; margin: 0;
         }
         QScrollBar#workbenchTabScroll::handle:horizontal {
@@ -43,11 +43,12 @@ QString ComponentStyleSheets::editorChrome(const ThemeTokens& tokens) {
             background: @editor; color: @foreground; border-top: 1px solid @accent;
         }
         QToolButton#editorTabClose {
-            background: transparent; border: 0; border-radius: 3px; padding: 2px;
+            background: transparent; border: 0; border-radius: @smallRadiusPx; padding: 2px;
         }
         QToolButton#editorTabClose:hover { background: @titleBarControlHover; }
         QToolButton#editorTabClose:pressed { background: @pressed; }
         QWidget#editorTabActions { background: transparent; border: 0; }
+        QToolButton#editorDocumentPreview:checked { background: @selection; }
         QLabel#editorTabDirtyIndicator {
             background: transparent; border: 0; color: @muted; font-size: 16px;
             padding: 0;

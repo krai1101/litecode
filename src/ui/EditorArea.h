@@ -95,6 +95,10 @@ class EditorArea final : public QWidget {
                   std::optional<core::TextEncoding> requestedEncoding = std::nullopt);
     void openAuxiliaryTab(const QString& key, const QString& title, QWidget* content,
                           bool replaceExisting = false, const QString& iconResource = {});
+    void setDocumentPreviewAction(const QString& title, bool showing);
+    bool showDocumentPreview(QWidget* preview, bool focus);
+    void closeDocumentPreview();
+    [[nodiscard]] bool documentPreviewIsCurrent() const;
     void openGitComparison(const workspace::GitComparison& comparison);
     void openResourceComparison(const QUrl& left, const QUrl& right, const QString& before,
                                 const QString& after, const QString& title,
@@ -169,6 +173,7 @@ class EditorArea final : public QWidget {
 
   signals:
     void currentFileChanged(const QString& filePath);
+    void documentPreviewRequested();
     void currentEncodingChanged(litecode::core::TextEncoding encoding);
     void openFilesChanged();
     void documentOpened(litecode::core::DocumentId documentId, const QString& filePath,
@@ -248,6 +253,8 @@ class EditorArea final : public QWidget {
     void refreshDeletedDirectoryWatches();
 
     components::WorkbenchTabs* tabs_{};
+    QString documentPreviewTitle_;
+    QPointer<QWidget> documentPreview_, documentPreviewSource_;
     std::optional<QSet<QString>> breakpointLanguages_;
     QMap<QString, QSet<int>> debugBreakpoints_;
     QString debugExecutionPath_;

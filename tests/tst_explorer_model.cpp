@@ -114,6 +114,17 @@ void ExplorerModelTest::modifiedClicksSelectWithoutOpeningFiles() {
 }
 
 void ExplorerModelTest::clipboardShortcutsTransferMultipleSelectedFiles() {
+    auto* clipboard = QApplication::clipboard();
+    auto previousClipboard = std::make_unique<QMimeData>();
+    if (const auto* previous = clipboard->mimeData())
+        for (const auto& format : previous->formats())
+            previousClipboard->setData(format, previous->data(format));
+    const auto restoreClipboard = qScopeGuard([&] {
+        if (previousClipboard->formats().isEmpty())
+            clipboard->clear();
+        else
+            clipboard->setMimeData(previousClipboard.release());
+    });
     QTemporaryDir root;
     const auto first = root.filePath("first.txt");
     const auto second = root.filePath("second.txt");
