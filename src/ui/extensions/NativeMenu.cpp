@@ -21,9 +21,8 @@ QRect positionMenu(QMenu& menu, QWidget& anchor, Qt::Alignment alignment) {
         }
     menu.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
     menu.ensurePolished();
-    const auto bounds =
-        PopupSurface::anchoredGeometry(anchor, menu.sizeHint().expandedTo(menu.minimumSize()), true,
-                                       preferAbove, alignment);
+    const auto bounds = PopupSurface::anchoredGeometry(
+        anchor, menu.sizeHint().expandedTo(menu.minimumSize()), true, preferAbove, alignment);
     if (bounds.isValid()) {
         menu.setMinimumSize(menu.minimumSize().boundedTo(bounds.size()));
         menu.setMaximumSize(bounds.size());
@@ -127,7 +126,7 @@ void populate(NativeActionMenu& menu, const QVector<extensions::NativeControl>& 
         }
         action->setObjectName(item.id);
         action->setEnabled(item.enabled && (item.kind == NativeControlKind::Button ||
-                                             item.kind == NativeControlKind::Column));
+                                            item.kind == NativeControlKind::Column));
         action->setCheckable(item.checked);
         action->setChecked(item.checked);
         if (item.kind == NativeControlKind::Label && item.text.contains('\t'))

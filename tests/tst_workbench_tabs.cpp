@@ -44,7 +44,7 @@ class WorkbenchTabsTests final : public QObject {
         window.setCentralWidget(editor);
         litecode::extensions::WorkbenchNativeViews views;
         litecode::ui::NativeViewService service(views, window, nullptr, nullptr, nullptr, nullptr,
-                                               editor);
+                                                editor);
         views.setContributions({{"preview.fixture",
                                  "Markdown",
                                  "views",

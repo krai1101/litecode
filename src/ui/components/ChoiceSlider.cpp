@@ -44,9 +44,9 @@ class EffortTrack final : public QSlider {
         painter.save();
         painter.setClipPath(shape);
         const auto origin = option.upsideDown ? track.right() : track.left();
-        painter.fillRect(QRectF(QPointF(origin, track.top()), QPointF(thumb.x(), track.bottom()))
-                             .normalized(),
-                         tokens.accent);
+        painter.fillRect(
+            QRectF(QPointF(origin, track.top()), QPointF(thumb.x(), track.bottom())).normalized(),
+            tokens.accent);
         painter.restore();
 
         auto inactiveTick = tokens.mutedForeground;
@@ -59,9 +59,8 @@ class EffortTrack final : public QSlider {
         for (int step = 0; step <= steps; ++step) {
             const auto offset = steps > 0 ? qreal(step) * span / steps : span / 2.0;
             const auto x = groove.left() + handle.width() / 2.0 + offset;
-            painter.setBrush((option.upsideDown ? x >= thumb.x() : x <= thumb.x())
-                                 ? activeTick
-                                 : inactiveTick);
+            painter.setBrush((option.upsideDown ? x >= thumb.x() : x <= thumb.x()) ? activeTick
+                                                                                   : inactiveTick);
             painter.drawEllipse(QPointF(x, track.center().y()), 1.75, 1.75);
         }
         painter.setBrush(tokens.inputSurface);
@@ -182,7 +181,8 @@ void ChoiceSlider::paintEvent(QPaintEvent*) {
     const auto bounds = rect().adjusted(CaptionLeftInset, 0, -CaptionLeftInset, 0);
     const auto group = isEnabled() ? palette().currentColorGroup() : QPalette::Disabled;
     const auto ink = palette().color(group, QPalette::Text);
-    if (!compactCaption_ && QFontMetricsF(painter.font()).horizontalAdvance(caption) <= bounds.width()) {
+    if (!compactCaption_ &&
+        QFontMetricsF(painter.font()).horizontalAdvance(caption) <= bounds.width()) {
         painter.setPen(ink);
         painter.drawText(bounds, Qt::AlignRight | Qt::AlignVCenter, caption);
         return;
@@ -193,8 +193,8 @@ void ChoiceSlider::paintEvent(QPaintEvent*) {
     if (icon.isNull())
         icon = IconLabelButton::themeIcon("lightbulb-compact", ink);
     const auto extent = iconSize().boundedTo(QSize(16, 16));
-    const QRect iconRect(bounds.right() + 1 - extent.width(),
-                         (height() - extent.height()) / 2, extent.width(), extent.height());
+    const QRect iconRect(bounds.right() + 1 - extent.width(), (height() - extent.height()) / 2,
+                         extent.width(), extent.height());
     icon.paint(&painter, iconRect, Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
 }
 void ChoiceSlider::setDescription(const QString& text) {

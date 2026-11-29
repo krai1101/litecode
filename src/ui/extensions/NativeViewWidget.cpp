@@ -394,9 +394,8 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
         break;
     }
     case NativeControlKind::Markdown: {
-        const auto presentation = editorDocument_
-                                      ? NativeMarkdownView::Presentation::EditorDocument
-                                      : NativeMarkdownView::Presentation::Embedded;
+        const auto presentation = editorDocument_ ? NativeMarkdownView::Presentation::EditorDocument
+                                                  : NativeMarkdownView::Presentation::Embedded;
         auto* text = new NativeMarkdownView(c.stretch == 0, parent, true, presentation);
         text->setFrameShape(QFrame::NoFrame);
         auto markdownFont = font();
@@ -1013,7 +1012,8 @@ void NativeViewWidget::applyTheme() {
     if (styleSheet() != style)
         setStyleSheet(style);
     auto colors = palette();
-    colors.setColor(QPalette::Window, editorDocument_ ? tokens.editorSurface : tokens.sidebarSurface);
+    colors.setColor(QPalette::Window,
+                    editorDocument_ ? tokens.editorSurface : tokens.sidebarSurface);
     setPalette(colors);
     setAutoFillBackground(true);
 }

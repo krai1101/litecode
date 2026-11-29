@@ -109,9 +109,8 @@ std::optional<NativeControl> decode(const QJsonObject& o, QSet<QString>& ids, in
     for (const auto& value : children) {
         if (!value.isObject())
             return {};
-        auto child =
-            decode(value.toObject(), ids, depth + 1, count,
-                   c.kind == NativeControlKind::Button || menuDisclosure);
+        auto child = decode(value.toObject(), ids, depth + 1, count,
+                            c.kind == NativeControlKind::Button || menuDisclosure);
         if (!child)
             return {};
         if ((c.kind == NativeControlKind::Button || menuDisclosure) &&

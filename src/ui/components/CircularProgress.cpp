@@ -16,7 +16,7 @@ CircularProgress::CircularProgress(QWidget* parent) : QProgressBar(parent) {
     setTextVisible(false);
     setFixedSize(24, 24);
     tip_ = new QFrame(this, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
-                               Qt::WindowTransparentForInput);
+                                Qt::WindowTransparentForInput);
     tip_->setObjectName("circularProgressTip");
     tip_->setAttribute(Qt::WA_TranslucentBackground);
     tip_->setAttribute(Qt::WA_ShowWithoutActivating);
@@ -37,8 +37,8 @@ void CircularProgress::setDetails(const QString& text) {
     setToolTip(text);
     details_->setText(text);
     if (tip_->isVisible())
-        tip_->setGeometry(PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true,
-                                                        Qt::AlignHCenter));
+        tip_->setGeometry(
+            PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true, Qt::AlignHCenter));
 }
 void CircularProgress::paintEvent(QPaintEvent*) {
     QPainter painter(this);
@@ -54,8 +54,8 @@ void CircularProgress::paintEvent(QPaintEvent*) {
 }
 bool CircularProgress::event(QEvent* event) {
     if (event->type() == QEvent::ToolTip && !accessibleDescription().isEmpty()) {
-        tip_->setGeometry(PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true,
-                                                        Qt::AlignHCenter));
+        tip_->setGeometry(
+            PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true, Qt::AlignHCenter));
         tip_->show();
         event->accept();
         return true;

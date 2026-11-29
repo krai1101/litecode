@@ -50,16 +50,16 @@ void Menu::paintEvent(QPaintEvent* event) {
             paintTreeRowHighlight(painter, row, theme.menuSelectionBackground);
         }
         const auto detail = action->property("uiMenuDetail").toString();
-        const auto color = action->isEnabled() || !detail.isEmpty() ? theme.foreground
-                                                                    : theme.disabledForeground;
+        const auto color =
+            action->isEnabled() || !detail.isEmpty() ? theme.foreground : theme.disabledForeground;
         const auto visual = [&](const QRect& logical) {
             return QStyle::visualRect(layoutDirection(), row, logical);
         };
         constexpr int iconExtent = 14;
-        const QRect leadingIcon(row.left(), row.center().y() - iconExtent / 2,
-                                iconExtent, iconExtent);
-        const QRect trailingIcon(row.right() - iconExtent + 1, leadingIcon.top(),
-                                 iconExtent, iconExtent);
+        const QRect leadingIcon(row.left(), row.center().y() - iconExtent / 2, iconExtent,
+                                iconExtent);
+        const QRect trailingIcon(row.right() - iconExtent + 1, leadingIcon.top(), iconExtent,
+                                 iconExtent);
         const auto trailingCenter = QRectF(visual(trailingIcon)).center();
         const auto source = action->property("uiIconSource").toString();
         if (!source.isEmpty() || !action->icon().isNull()) {

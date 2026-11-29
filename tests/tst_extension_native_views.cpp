@@ -14,10 +14,10 @@
 #include "ui/Theme.h"
 #include "ui/components/ChoiceSlider.h"
 #include "ui/components/CircularProgress.h"
-#include "ui/components/PopupSurface.h"
 #include "ui/components/Controls.h"
 #include "ui/components/IconLabelButton.h"
 #include "ui/components/PanelHeader.h"
+#include "ui/components/PopupSurface.h"
 #include "ui/components/ShimmerLabel.h"
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/extensions/ExtensionDetailsPage.h"
@@ -63,8 +63,8 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QScrollBar>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSlider>
 #include <QStandardPaths>
@@ -2072,7 +2072,7 @@ class NativeViewTests final : public QObject {
         anchor.move(168, 130);
         const auto positionedTip = [&] {
             return ui::PopupSurface::anchoredGeometry(anchor, QSize(160, 66), true, true,
-                                                       Qt::AlignHCenter);
+                                                      Qt::AlignHCenter);
         };
         const auto windowBounds = QRect(window.mapToGlobal(QPoint{}), window.size());
         QCOMPARE(positionedTip().center().x(), anchor.mapToGlobal(anchor.rect().center()).x());

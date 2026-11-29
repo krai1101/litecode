@@ -140,15 +140,15 @@ int main() {
                                            : QJsonValue(QJsonValue::Null)},
                       {"requiresOpenaiAuth", true}};
         else if (method == "account/rateLimits/read")
-            result = {{"ordinaryUsageAllowed", !usageExhausted},
-                      {"rateLimitResetCredits",
-                       QJsonObject{{"availableCount", usageExhausted ? 1 : 0}}},
-                      {"rateLimits",
-                       QJsonObject{{"primary", QJsonObject{{"usedPercent", usageExhausted ? 100 : 29},
-                                                           {"windowDurationMins", 300},
-                                                           {"resetsAt", 2000000000}}},
-                                   {"secondary", QJsonObject{{"usedPercent", 98},
-                                                             {"windowDurationMins", 10080}}}}}};
+            result = {
+                {"ordinaryUsageAllowed", !usageExhausted},
+                {"rateLimitResetCredits", QJsonObject{{"availableCount", usageExhausted ? 1 : 0}}},
+                {"rateLimits",
+                 QJsonObject{{"primary", QJsonObject{{"usedPercent", usageExhausted ? 100 : 29},
+                                                     {"windowDurationMins", 300},
+                                                     {"resetsAt", 2000000000}}},
+                             {"secondary",
+                              QJsonObject{{"usedPercent", 98}, {"windowDurationMins", 10080}}}}}};
         else if (method == "account/rateLimitResetCredit/consume") {
             if (params.value("idempotencyKey").toString().isEmpty()) {
                 send({{"id", id}, {"error", QJsonObject{{"message", "Missing idempotency key"}}}});
@@ -156,8 +156,7 @@ int main() {
             }
             result = {{"outcome", usageExhausted ? "reset" : "noCredit"}};
             usageExhausted = false;
-        }
-        else if (method == "account/logout")
+        } else if (method == "account/logout")
             signedIn = false;
         else if (method == "account/login/start") {
             const auto type = params.value("type").toString();

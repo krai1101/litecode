@@ -14,8 +14,7 @@ class PopupSurface final : public QFrame {
     [[nodiscard]] QVBoxLayout* contentLayout() const;
     static void configureDialog(QDialog& dialog);
     static QRect anchoredGeometry(const QWidget& anchor, QSize desired, bool withinWindow = true,
-                                  bool preferAbove = true,
-                                  Qt::Alignment alignment = Qt::AlignLeft);
+                                  bool preferAbove = true, Qt::Alignment alignment = Qt::AlignLeft);
 
   private:
     QVBoxLayout* contentLayout_{};

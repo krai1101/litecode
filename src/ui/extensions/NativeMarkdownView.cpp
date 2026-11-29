@@ -129,8 +129,8 @@ void NativeMarkdownView::setMarkdownText(const QString& text) {
             format.setTopMargin(heading && (!editorDocument_ || block.previous().isValid())
                                     ? (editorDocument_ ? 18 : 12)
                                     : 0);
-            const bool continuesList = list && block.next().isValid() &&
-                                       block.next().textList() == list;
+            const bool continuesList =
+                list && block.next().isValid() && block.next().textList() == list;
             const int gap = editorDocument_ ? (continuesList ? 1 : 17) : (list ? 4 : 12);
             format.setBottomMargin(block.next().isValid() ? gap : 0);
             if (heading)
