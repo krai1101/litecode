@@ -450,10 +450,12 @@ class SourceControlUiTests : public QObject {
         auto* bottomTabs = window.findChild<litecode::ui::components::WorkbenchTabs*>("bottomTabs");
         QVERIFY(bottomTabs);
         QVERIFY(!bottomTabs->tabBar()->isHidden());
-        QCOMPARE(bottomTabs->tabText(0), QString("Terminal"));
+        QCOMPARE(bottomTabs->tabText(0), QString("Output"));
         auto* console = window.findChild<QWidget*>("debugConsolePage");
-        QVERIFY(console && bottomTabs->indexOf(console) >= 0);
-        QCOMPARE(bottomTabs->tabText(bottomTabs->indexOf(console)), QString("Debug Console"));
+        QVERIFY(console);
+        QCOMPARE(bottomTabs->indexOf(console), 1);
+        QCOMPARE(bottomTabs->tabText(1), QString("Debug Console"));
+        QCOMPARE(bottomTabs->tabText(2), QString("Terminal"));
         const QString capturePath = qEnvironmentVariable("LITECODE_RUN_DEBUG_CAPTURE");
         if (!capturePath.isEmpty()) {
             window.resize(1100, 720);

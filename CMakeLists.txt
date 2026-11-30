@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(LiteCode VERSION 0.2.0 LANGUAGES C CXX)
+project(LiteCode VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,10 +42,20 @@ add_subdirectory(src/debug)
 add_subdirectory(src/workspace)
 add_subdirectory(src/editor)
 add_subdirectory(src/terminal)
+if(APPLE)
+    set(LITECODE_BUNDLED_EXTENSIONS_DIR "LiteCode.app/Contents/Resources/extensions")
+else()
+    set(LITECODE_BUNDLED_EXTENSIONS_DIR extensions)
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker" CONTENT "LiteCode\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker"
+        DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}")
 add_subdirectory(extensions/codex)
 add_subdirectory(extensions/python-debugger)
 add_subdirectory(extensions/java-debugger)
 add_subdirectory(extensions/javascript-debugger)
+add_subdirectory(extensions/cpp-debugger)
+add_subdirectory(extensions/markdown)
 add_subdirectory(src/ui)
 add_subdirectory(src/app)
 

@@ -1,6 +1,7 @@
 #include "ui/styles/StyleTemplate.h"
 
 #include "ui/Theme.h"
+#include "ui/components/ComponentTokens.h"
 
 #include <QColor>
 
@@ -21,6 +22,8 @@ QString styleColor(const QColor& color) {
 
 QString applyThemeTokens(QString styleSheet, const ThemeTokens& tokens) {
     const std::initializer_list<std::pair<QString, QString>> replacements{
+        {QStringLiteral("@smallRadiusPx"),
+         QStringLiteral("%1px").arg(components::ComponentMetrics{}.radiusSmall)},
         {QStringLiteral("@app"), styleColor(tokens.appSurface)},
         {QStringLiteral("@editor"), styleColor(tokens.editorSurface)},
         {QStringLiteral("@sidebar"), styleColor(tokens.sidebarSurface)},
@@ -50,6 +53,8 @@ QString applyThemeTokens(QString styleSheet, const ThemeTokens& tokens) {
         {QStringLiteral("@listHoverBackground"), styleColor(tokens.listHoverBackground)},
         {QStringLiteral("@listSelectionForeground"), styleColor(tokens.listSelectionForeground)},
         {QStringLiteral("@listSelectionBackground"), styleColor(tokens.listSelectionBackground)},
+        {QStringLiteral("@badgeBackground"), styleColor(tokens.badgeBackground)},
+        {QStringLiteral("@badgeForeground"), styleColor(tokens.badgeForeground)},
         {QStringLiteral("@accent"), styleColor(tokens.accent)},
         {QStringLiteral("@error"), styleColor(tokens.error)},
         {QStringLiteral("@warning"), styleColor(tokens.warning)},

@@ -99,9 +99,9 @@ class CardLabel final : public QLabel {
     }
 };
 } // namespace
-NativeViewWidget::NativeViewWidget(QWidget* parent)
+NativeViewWidget::NativeViewWidget(QWidget* parent, bool editorDocument)
     : QWidget(parent), codeFont_(QFontDatabase::systemFont(QFontDatabase::FixedFont)),
-      layout_(new QVBoxLayout(this)) {
+      layout_(new QVBoxLayout(this)), editorDocument_(editorDocument) {
     setObjectName("nativeExtensionView");
     auto bodyFont = qApp->font();
     bodyFont.setWeight(QFont::Normal);
@@ -212,7 +212,7 @@ void NativeViewWidget::setContent(const NativeControl& root, quint64 revision) {
         if (reconciler_.reusedExactly(it.key()))
             continue;
         if (auto* text = qobject_cast<QTextBrowser*>(controls_.value(it.key()).data()))
-            it->restore(text);
+            it->restore(text, !editorDocument_);
         else if (auto* editor = qobject_cast<QPlainTextEdit*>(controls_.value(it.key()).data()))
             it->restore(editor);
     }
@@ -394,9 +394,16 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
         break;
     }
     case NativeControlKind::Markdown: {
-        auto* text = new NativeMarkdownView(c.stretch == 0, parent);
+        const auto presentation = editorDocument_ ? NativeMarkdownView::Presentation::EditorDocument
+                                                  : NativeMarkdownView::Presentation::Embedded;
+        auto* text = new NativeMarkdownView(c.stretch == 0, parent, true, presentation);
         text->setFrameShape(QFrame::NoFrame);
-        text->document()->setDefaultFont(font());
+        auto markdownFont = font();
+        if (editorDocument_) {
+            markdownFont.setPixelSize(16);
+            text->setFont(markdownFont);
+        }
+        text->document()->setDefaultFont(markdownFont);
         text->setOpenLinks(false);
         text->setOpenExternalLinks(false);
         text->setCodeFont(codeFont_);
@@ -418,7 +425,8 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
             components::ButtonVariant::Ghost, components::ButtonVariant::Danger};
         const auto label = components::IconLabelButton::stripIcons(c.text).trimmed();
         const bool labeledMenu = c.buttonStyle == NativeButtonStyle::Ghost &&
-                                 c.appearance == NativeControlAppearance::Default &&
+                                 (c.appearance == NativeControlAppearance::Default ||
+                                  c.appearance == NativeControlAppearance::Plain) &&
                                  !c.children.isEmpty() && !label.isEmpty();
         QAbstractButton* button;
         if (c.text.contains("$(") || !c.iconPath.isEmpty()) {
@@ -469,7 +477,10 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
                     auto* menu = createNativeMenu(menuControl, button, [this](const QString& item) {
                         publish(item, "clicked");
                     });
-                    showNativeMenu(*menu, *button, true);
+                    const auto alignment = menuControl.appearance == NativeControlAppearance::Plain
+                                               ? Qt::AlignLeft | Qt::AlignTop
+                                               : Qt::Alignment(Qt::AlignRight);
+                    showNativeMenu(*menu, *button, alignment);
                     return;
                 }
                 if (!items.isEmpty()) {
@@ -571,6 +582,10 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
             combo->setCurrentIndex(c.currentIndex);
         }
         if (auto* choice = dynamic_cast<components::ChoiceSlider*>(combo)) {
+            if (withinComposer && parent->property("nativeRow").toBool()) {
+                auto* row = parent->parentWidget();
+                choice->setCaptionBudget(row && row->property("nativeRow").toBool() ? row : parent);
+            }
             QVector<QPair<QWidget*, int>> actions, context;
             for (const auto& child : c.children) {
                 const bool selector = child.kind == NativeControlKind::ComboBox;
@@ -591,14 +606,16 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
                                                  : QComboBox::AdjustToContents);
         combo->setSizePolicy(c.stretch > 0 ? QSizePolicy::Ignored : QSizePolicy::Preferred,
                              QSizePolicy::Fixed);
-        const bool compactChoice =
+        const bool adaptiveCaption =
             withinComposer && !c.itemIconPaths.isEmpty() &&
             std::any_of(c.items.cbegin(), c.items.cend(),
                         [](const QString& item) { return item.contains('\n'); });
-        combo->setIconOnly(compactChoice);
-        combo->setMinimumWidth(compactChoice ? 28 : 60);
-        if (compactChoice)
-            combo->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        constexpr int composerCaptionRowWidth = 460;
+        combo->setAdaptiveCaption(adaptiveCaption, adaptiveCaption ? composerCaptionRowWidth : 0);
+        const bool compactSlider = c.kind == NativeControlKind::ChoiceSlider;
+        combo->setMinimumWidth(adaptiveCaption || compactSlider ? 28 : 60);
+        if (adaptiveCaption)
+            combo->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         if (!existing)
             connect(combo, &QComboBox::activated, this, [this, id = c.id, combo](int index) {
                 publish(id, "selectionChanged", combo->itemText(index), index);
@@ -639,9 +656,10 @@ QWidget* NativeViewWidget::build(const NativeControl& c, QWidget* parent) {
         break;
     }
     case NativeControlKind::Progress: {
-        QProgressBar* progress = c.appearance == NativeControlAppearance::Plain
-                                     ? new components::CircularProgress(parent)
-                                     : new QProgressBar(parent);
+        auto* progress = existing ? static_cast<QProgressBar*>(existing)
+                         : c.appearance == NativeControlAppearance::Plain
+                             ? static_cast<QProgressBar*>(new components::CircularProgress(parent))
+                             : new QProgressBar(parent);
         if (auto* ring = dynamic_cast<components::CircularProgress*>(progress))
             ring->setDetails(c.text);
         progress->setRange(0, 100);
@@ -761,7 +779,7 @@ void NativeViewWidget::setText(const QString& id, const QString& text) {
             markdown->setMarkdownText(text);
         else
             browser->document()->setMarkdown(text, QTextDocument::MarkdownNoHTML);
-        state.restore(browser);
+        state.restore(browser, !editorDocument_);
     } else if (auto* editor = qobject_cast<QPlainTextEdit*>(widget)) {
         if (editor->toPlainText() != text) {
             const auto state = NativeViewTextState::capture(editor);
@@ -880,6 +898,18 @@ void NativeViewWidget::applyTheme() {
         QWidget[nativeAppearance="surface"] QAbstractButton[uiVariant="secondary"]:pressed {
             background: @pressed;
         }
+        QAbstractButton[nativeAppearance="surface"][uiVariant="secondary"] {
+            background: @elevated; color: @foreground; border: 1px solid @border;
+        }
+        QAbstractButton[nativeAppearance="surface"][uiVariant="secondary"]:enabled:hover {
+            background: @hover;
+        }
+        QAbstractButton[nativeAppearance="surface"][uiVariant="secondary"]:enabled:pressed {
+            background: @pressed;
+        }
+        QAbstractButton[nativeAppearance="surface"][uiVariant="secondary"]:disabled {
+            color: @disabledForeground;
+        }
         QWidget[nativeAppearance="surface"] QAbstractButton[uiVariant="ghost"][nativeIconOnly="false"][nativeFill="false"] {
             border-radius: 8px; padding: 4px 8px;
         }
@@ -917,6 +947,12 @@ void NativeViewWidget::applyTheme() {
         QWidget[nativeAppearance="composer"] QAbstractButton[uiVariant="primary"]:disabled {
             background: @hover; color: @muted;
         }
+        QWidget[nativeAppearance="transcript"] QAbstractButton[nativeAppearance="surface"][uiVariant="primary"] {
+            border-radius: 16px; padding: 8px 19px;
+        }
+        QAbstractButton[nativeAppearance="surface"][uiVariant="secondary"] {
+            border-radius: 16px; padding: 7px 18px;
+        }
         QToolButton#nativeTranscriptLatest { background: @input; border: 1px solid @border; border-radius: 16px; padding: 0; }
         QLabel[nativeAppearance="muted"] { color: @activity; font-size: 12px; }
         QLabel[nativeAppearance="shimmer"] { color: @activity; }
@@ -936,9 +972,9 @@ void NativeViewWidget::applyTheme() {
             color: @activity; background: transparent; border-color: transparent; padding: 0;
         }
         QLabel[nativeAppearance="plain"] { color: @inactiveTabForeground; }
-        QAbstractButton[uiComponent="button"][nativeAppearance="plain"],
-        QAbstractButton[uiComponent="button"][nativeAppearance="plain"]:hover,
-        QAbstractButton[uiComponent="button"][nativeAppearance="plain"]:pressed {
+        QAbstractButton[uiComponent="button"][nativeAppearance="plain"][nativeLabeledMenu="false"],
+        QAbstractButton[uiComponent="button"][nativeAppearance="plain"][nativeLabeledMenu="false"]:hover,
+        QAbstractButton[uiComponent="button"][nativeAppearance="plain"][nativeLabeledMenu="false"]:pressed {
             color: @inactiveTabForeground; background: transparent; border-color: transparent; padding: 0;
         }
         QAbstractButton[uiComponent="button"][nativeImageAction="true"] {
@@ -976,7 +1012,8 @@ void NativeViewWidget::applyTheme() {
     if (styleSheet() != style)
         setStyleSheet(style);
     auto colors = palette();
-    colors.setColor(QPalette::Window, tokens.sidebarSurface);
+    colors.setColor(QPalette::Window,
+                    editorDocument_ ? tokens.editorSurface : tokens.sidebarSurface);
     setPalette(colors);
     setAutoFillBackground(true);
 }

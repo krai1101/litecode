@@ -2,6 +2,7 @@
 #include "CodexTurnPresentation.h"
 #include "CodexViewIcons.h"
 #include "CodexViewProvider.h"
+#include <QJsonDocument>
 namespace litecode::codex {
 void CodexViewProvider::updatePresentation() {
     state_.busy = session_.busy();
@@ -36,6 +37,9 @@ void CodexViewProvider::updatePresentation() {
     state_.authBusy = session_.authBusy();
     state_.deviceCode = session_.deviceCode();
     const auto plan = account.value("planType").toString().toLower();
+    state_.planType = plan;
+    state_.rateLimits = session_.limits();
+    state_.resettingUsage = session_.resettingUsage();
     state_.accountKind = account.value("type") == "apiKey" ? "API key account"
         : plan == "free" || plan == "plus" || plan == "pro" ? "Personal account"
         : plan == "team" || plan == "business" || plan == "enterprise" ? "Business account"
@@ -59,7 +63,10 @@ QString CodexViewProvider::presentationSignature() const {
                         QString::number(state_.fastMode) + QString::number(state_.opening) +
                         QString::number(state_.readOnly) + QString::number(state_.writable) +
                         QString::number(state_.hasOlder) + state_.title + '\n' +
-                        state_.accountLabel + state_.accountKind + QString::number(state_.signedIn) +
+                        state_.accountLabel + state_.accountKind + state_.planType +
+                        QString::fromUtf8(QJsonDocument(state_.rateLimits).toJson(QJsonDocument::Compact)) +
+                        QString::number(state_.resettingUsage) +
+                        QString::number(state_.signedIn) +
                         QString::number(state_.signingIn) + QString::number(state_.accountKnown) +
                         QString::number(state_.requiresAuth) + QString::number(state_.accountChecking) +
                         QString::number(state_.authBusy) +

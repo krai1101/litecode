@@ -103,16 +103,20 @@ std::optional<NativeControl> decode(const QJsonObject& o, QSet<QString>& ids, in
     if ((!container && !children.isEmpty()) ||
         (c.kind == NativeControlKind::Scroll && children.size() != 1))
         return {};
+    const bool menuDisclosure = menuItem && c.kind == NativeControlKind::Column;
+    if (menuDisclosure && children.isEmpty())
+        return {};
     for (const auto& value : children) {
         if (!value.isObject())
             return {};
-        auto child =
-            decode(value.toObject(), ids, depth + 1, count, c.kind == NativeControlKind::Button);
+        auto child = decode(value.toObject(), ids, depth + 1, count,
+                            c.kind == NativeControlKind::Button || menuDisclosure);
         if (!child)
             return {};
-        if (c.kind == NativeControlKind::Button &&
+        if ((c.kind == NativeControlKind::Button || menuDisclosure) &&
             (child->kind != NativeControlKind::Button && child->kind != NativeControlKind::Label &&
-             child->kind != NativeControlKind::Separator))
+             child->kind != NativeControlKind::Separator &&
+             !(c.kind == NativeControlKind::Button && child->kind == NativeControlKind::Column)))
             return {};
         c.children.append(std::move(*child));
     }
@@ -167,7 +171,8 @@ std::optional<NativeControl> decode(const QJsonObject& o, QSet<QString>& ids, in
     c.iconPath = o.value("iconPath").toString();
     c.iconSize = o.value("iconSize").toInt(16);
     if (!c.iconPath.isEmpty() && c.kind != NativeControlKind::Button &&
-        c.kind != NativeControlKind::Image && !(menuItem && c.kind == NativeControlKind::Label))
+        c.kind != NativeControlKind::Image &&
+        !(menuItem && (c.kind == NativeControlKind::Label || menuDisclosure)))
         return {};
     c.enabled = o.value("enabled").toBool();
     c.visible = o.value("visible").toBool();
@@ -200,7 +205,8 @@ QString validateNativeViewContributions(const QJsonObject& contributions) {
     static const QRegularExpression id("^[A-Za-z0-9_.-]{1,128}$");
     const auto containerObject = containers.toObject();
     for (auto it = containerObject.begin(); it != containerObject.end(); ++it) {
-        if ((it.key() != "activitybar" && it.key() != "secondarySidebar") || !it.value().isArray())
+        if ((it.key() != "activitybar" && it.key() != "secondarySidebar" && it.key() != "editor") ||
+            !it.value().isArray())
             return "Unsupported native view container location.";
         for (const auto& value : it.value().toArray()) {
             const auto c = value.toObject();
@@ -210,6 +216,8 @@ QString validateNativeViewContributions(const QJsonObject& contributions) {
                 return "Invalid or duplicate native view container.";
             if (c.contains("when"))
                 return "Conditional native view containers are not supported yet.";
+            if (it.key() == "editor" && !id.match(c.value("language").toString()).hasMatch())
+                return "Editor previews require a language ID.";
             containerIds.insert(name);
         }
     }

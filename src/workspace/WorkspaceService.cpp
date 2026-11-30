@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSet>
+#include <QTemporaryDir>
 
 #include <utility>
 
@@ -97,13 +99,18 @@ QString resolvedEntryPath(const QString& path) {
                             .absoluteFilePath(info.fileName())));
 }
 
+bool sameOrDescendant(const QString& root, const QString& candidate,
+                      Qt::CaseSensitivity sensitivity) {
+    const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+    return candidate.compare(root, sensitivity) == 0 || candidate.startsWith(prefix, sensitivity);
+}
+
 bool pathIsContained(const QString& rootPath, const QString& path, bool followFinalLink) {
     const QString root = resolvedContainmentPath(rootPath);
     const QString candidate =
         followFinalLink ? resolvedContainmentPath(path) : resolvedEntryPath(path);
     const Qt::CaseSensitivity sensitivity = core::fileSystemCaseSensitivity(root);
-    return candidate.compare(root, sensitivity) == 0 ||
-           candidate.startsWith(root + QLatin1Char('/'), sensitivity);
+    return sameOrDescendant(root, candidate, sensitivity);
 }
 
 QByteArray identityForPath(const QString& path) {
@@ -166,6 +173,33 @@ bool samePath(const QString& left, const QString& right) {
     const QString resolvedLeft = resolvedEntryPath(left);
     return resolvedLeft.compare(resolvedEntryPath(right),
                                 core::fileSystemCaseSensitivity(resolvedLeft)) == 0;
+}
+
+bool copyEntry(const QFileInfo& source, const QString& target) {
+    if (isLinkEntry(source))
+        return false;
+    if (source.isFile())
+        return QFile::copy(source.absoluteFilePath(), target);
+    if (!source.isDir() || !source.isReadable() || !QDir().mkdir(target))
+        return false;
+    const QDir from(source.absoluteFilePath());
+    const QDir to(target);
+    for (const auto& child :
+         from.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+        if (!copyEntry(child, to.filePath(child.fileName())))
+            return false;
+    return true;
+}
+
+bool copyEntryInto(const QFileInfo& source, const QString& target) {
+    const QFileInfo destination(target);
+    const QDir parent = destination.dir();
+    QTemporaryDir staging(parent.filePath(".litecode-copy-XXXXXX"));
+    if (!staging.isValid())
+        return false;
+    const auto staged = staging.filePath("entry");
+    return copyEntry(source, staged) && !WorkspaceService::entryExists(target) &&
+           QDir().rename(staged, target);
 }
 
 WorkspaceNameValidation invalidName(WorkspaceNameIssue issue, const char* message) {
@@ -385,12 +419,127 @@ bool WorkspaceService::movePath(const QString& path, const QString& destinationD
     if (samePath(destination, path)) {
         return true;
     }
-    if (entryExists(destination) || !QDir().rename(path, destination)) {
+    if ((QFileInfo(path).isDir() && !isLinkEntry(QFileInfo(path)) &&
+         pathIsContained(path, destinationDirectory, true)) ||
+        entryExists(destination) || !QDir().rename(path, destination)) {
         setError(errorMessage, tr("The item could not be moved."));
         return false;
     }
     if (movedPath) {
         *movedPath = QDir::toNativeSeparators(destination);
+    }
+    return true;
+}
+
+bool WorkspaceService::transferPaths(const QStringList& paths, const QString& destinationDirectory,
+                                     bool copy, QVector<WorkspacePathMove>* moves,
+                                     QString* errorMessage) {
+    if (moves)
+        moves->clear();
+    const QFileInfo target(destinationDirectory);
+    const QDir directory(target.absoluteFilePath());
+    if (!target.isDir() || !containsPath(target.absoluteFilePath())) {
+        setError(errorMessage, tr("Choose a destination folder inside the workspace."));
+        return false;
+    }
+
+    // Keep only the outermost entries, so dragging a selected folder and its
+    // selected children transfers that folder exactly once.
+    struct Source {
+        QFileInfo info;
+        QString canonical;
+        Qt::CaseSensitivity sensitivity;
+        bool directory;
+    };
+    const auto pathKey = [](const QString& path, Qt::CaseSensitivity sensitivity) {
+        return sensitivity == Qt::CaseSensitive ? path : path.toCaseFolded();
+    };
+    QVector<Source> sources;
+    QSet<QString> seen, directories;
+    for (const auto& path : paths) {
+        if (!QDir::isAbsolutePath(path) || !entryExists(path) ||
+            (!copy && (!containsEntryPath(path) || samePath(path, rootPath_)))) {
+            setError(errorMessage, tr("An item being dragged is no longer available."));
+            return false;
+        }
+        const QFileInfo info(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+        const auto canonical = resolvedEntryPath(info.absoluteFilePath());
+        const auto sensitivity = core::fileSystemCaseSensitivity(canonical);
+        const auto key = pathKey(canonical, sensitivity);
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        const bool isDirectory = info.isDir() && !isLinkEntry(info);
+        if (isDirectory)
+            directories.insert(key);
+        sources.append({info, canonical, sensitivity, isDirectory});
+    }
+    sources.removeIf([&](const Source& source) {
+        QString path = source.canonical;
+        while (!path.isEmpty()) {
+            const auto parent = QFileInfo(path).absolutePath();
+            if (parent == path)
+                break;
+            if (directories.contains(pathKey(parent, source.sensitivity)))
+                return true;
+            path = parent;
+        }
+        return false;
+    });
+
+    QVector<WorkspacePathMove> transfers;
+    QSet<QString> reserved;
+    const auto canonicalTarget = resolvedContainmentPath(directory.absolutePath());
+    const auto sensitivity = core::fileSystemCaseSensitivity(canonicalTarget);
+    const auto isTaken = [&](const QString& candidate) {
+        return reserved.contains(pathKey(candidate, sensitivity)) || entryExists(candidate);
+    };
+    for (const auto& source : sources) {
+        const auto& info = source.info;
+        if (source.directory &&
+            sameOrDescendant(source.canonical, canonicalTarget, source.sensitivity)) {
+            setError(errorMessage, tr("A folder cannot be dropped inside itself."));
+            return false;
+        }
+        auto destination = directory.filePath(info.fileName());
+        if (source.canonical.compare(resolvedEntryPath(destination), source.sensitivity) == 0) {
+            if (!copy)
+                continue;
+            const QString suffix =
+                info.isDir() || info.suffix().isEmpty() || info.completeBaseName().isEmpty()
+                    ? QString{}
+                    : QLatin1Char('.') + info.suffix();
+            const auto base = info.fileName().chopped(suffix.size());
+            auto name = tr("%1 copy").arg(base);
+            for (int number = 2; isTaken(directory.filePath(name + suffix)); ++number)
+                name = tr("%1 copy %2").arg(base).arg(number);
+            destination = directory.filePath(name + suffix);
+        }
+        if (isTaken(destination)) {
+            setError(
+                errorMessage,
+                tr("The destination already contains %1.").arg(QFileInfo(destination).fileName()));
+            return false;
+        }
+        reserved.insert(pathKey(destination, sensitivity));
+        transfers.append({info.absoluteFilePath(), destination});
+    }
+
+    for (const auto& item : transfers) {
+        if (copy) {
+            if (!containsPath(directory.absolutePath()) ||
+                !copyEntryInto(QFileInfo(item.previousPath), item.path)) {
+                setError(errorMessage,
+                         tr("Could not copy %1.").arg(QFileInfo(item.previousPath).fileName()));
+                return false;
+            }
+        } else {
+            QString movedPath;
+            if (!movePath(item.previousPath, directory.absolutePath(), &movedPath, errorMessage))
+                return false;
+            if (moves && !movedPath.isEmpty())
+                moves->append({item.previousPath, movedPath});
+        }
     }
     return true;
 }

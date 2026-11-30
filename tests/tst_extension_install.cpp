@@ -103,7 +103,7 @@ class ExtensionInstallTests final : public QObject {
         QVERIFY(manager.requestCommand("tests.otherFormatter.echo"));
         QTRY_COMPARE(replies.size(), 2);
     }
-    void folderResourcesAreInstalledDisabledAndDuplicateDoesNotOverwrite() {
+    void folderImportEnablesExtensionAndPreservesExplicitDisable() {
         QTemporaryDir source, installed;
         QVERIFY(source.isValid());
         QVERIFY(installed.isValid());
@@ -118,19 +118,39 @@ class ExtensionInstallTests final : public QObject {
         QVERIFY(QFile::copy(
             LITECODE_OTHER_PLUGIN,
             source.filePath("resources/" + QFileInfo(LITECODE_OTHER_PLUGIN).fileName())));
-        const auto result = installNativeExtension(source.path(), installed.path());
+        const auto result =
+            installNativeExtension(source.path(), installed.path(), ExtensionInstallMode::Enabled);
         QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
         QCOMPARE(result.id, QString("tests.native"));
         QVERIFY(QFileInfo::exists(QFileInfo(result.path).dir().filePath("resources/readme.txt")));
         ExtensionManager manager(installed.path());
         manager.discover();
         QCOMPARE(manager.extensions().size(), 1);
-        QVERIFY(!manager.extensions().first().enabled);
+        QVERIFY(manager.extensions().first().enabled);
         QVERIFY(!manager.extensions().first().active);
         const auto duplicate = installNativeExtension(source.path(), installed.path());
         QVERIFY(!duplicate.error.isEmpty());
         manager.discover();
         QCOMPARE(manager.extensions().size(), 1);
+        QVERIFY(manager.setEnabled(result.id, false));
+        ExtensionManager restarted(installed.path());
+        restarted.discover();
+        QCOMPARE(restarted.extensions().size(), 1);
+        QVERIFY(!restarted.extensions().first().enabled);
+    }
+    void defaultEnablementRequiresTheInstalledLibraryHash() {
+        QTemporaryDir installed;
+        const auto result = installNativeExtension(LITECODE_TEST_PLUGIN, installed.path(),
+                                                   ExtensionInstallMode::Enabled);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QFile receipt(QFileInfo(result.path).dir().filePath(".enabled-by-default"));
+        QVERIFY(receipt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(receipt.write(QByteArray(64, '0')), qint64(64));
+        receipt.close();
+        ExtensionManager manager(installed.path());
+        manager.discover();
+        QCOMPARE(manager.extensions().size(), 1);
+        QVERIFY(!manager.extensions().first().enabled);
     }
     void incrementalImportDoesNotStopExistingHost() {
         QTemporaryDir installed;

@@ -20,6 +20,7 @@ class WorkbenchTabs final : public QWidget {
     QScrollBar* horizontalScrollBar() const;
     int addTab(QWidget* page, const QString& text);
     int addTab(QWidget* page, const QIcon& icon, const QString& text);
+    int insertTab(int index, QWidget* page, const QString& text, const QIcon& icon = {});
     void removeTab(int index);
     int count() const { return pages_.size(); }
     QWidget* widget(int index) const;

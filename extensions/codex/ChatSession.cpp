@@ -36,6 +36,7 @@ ChatSession::ChatSession(QObject* parent, QString storageDirectory)
         ++authGeneration_;
         ++accountGeneration_;
         loginPending_ = logoutPending_ = false;
+        resetUsagePending_ = false;
         loginId_.clear();
         deviceCode_.clear();
         ++catalogGeneration_;
@@ -596,7 +597,17 @@ void ChatSession::consume(const QString& method, const QJsonObject& params) {
         return;
     }
     if (method == "account/rateLimits/updated") {
-        limits_ = params;
+        const auto snapshot = params.value("rateLimits").toObject();
+        if (!snapshot.isEmpty()) {
+            limits_.insert("rateLimits", snapshot);
+            auto buckets = limits_.value("rateLimitsByLimitId").toObject();
+            const auto id = snapshot.value("limitId").toString();
+            if (!id.isEmpty()) {
+                buckets.insert(id, snapshot);
+                limits_.insert("rateLimitsByLimitId", buckets);
+            }
+        }
+        refreshRateLimits();
         emit accountChanged();
         return;
     }
@@ -624,7 +635,10 @@ void ChatSession::consume(const QString& method, const QJsonObject& params) {
     }
     if (method == "error") {
         const auto turnId = params.value("turnId").toString();
-        const auto message = params.value("error").toObject().value("message").toString();
+        const auto failure = params.value("error").toObject();
+        const auto message = failure.value("message").toString();
+        if (failure.value("codexErrorInfo") == QJsonValue("usageLimitExceeded"))
+            refreshRateLimits();
         if (!turnId.isEmpty() && !params.value("willRetry").toBool() && !message.isEmpty()) {
             ensureTurn(turnId).error = message;
             emit changed(turnId);

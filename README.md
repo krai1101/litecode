@@ -50,20 +50,23 @@ graphics, and font libraries.
 
 ## Bundled extensions
 
-Starting with LiteCode 0.2.0, each release ZIP includes native extension
-packages for its platform under `extensions/`:
+Starting with LiteCode v0.2.1, the platform release ZIP ships these extensions.
+LiteCode installs and enables them on first launch. You can disable or
+uninstall them from the Extensions view.
 
 | Extension | Setup |
 | --- | --- |
-| [Codex](extensions/codex/README.md) | Open the Codex sidebar after enabling and sign in with ChatGPT or use an OpenAI API key. |
+| [Codex](extensions/codex/README.md) | Open the Codex sidebar and sign in with ChatGPT or use an OpenAI API key. |
 | [Python Debugger](extensions/python-debugger/README.md) | Install Python. The package supplies debugpy. |
 | [JavaScript Debugger](extensions/javascript-debugger/README.md) | Install Node.js and make it available on PATH. |
 | [Java Debugger](extensions/java-debugger/README.md) | Install a JDK 21 or newer. |
+| [C/C++ Debugger](extensions/cpp-debugger/README.md) | Install LLVM `lldb-dap` and build your program with debug symbols. |
+| [Markdown](extensions/markdown/README.md) | Use the preview button to switch between Markdown source and its rendered preview. |
 
-Open **Extensions → … → Install Extension from Folder…**, select the extension's
-folder from the extracted ZIP, then choose **Enable**. Each extension runs from
-the installed copy. To remove an extension, right-click it and choose
-**Uninstall**.
+To add another extension, open **Extensions → … → Install Extension from
+Folder…** and select its extracted folder. LiteCode copies the package into
+its extension store and enables it. To remove it, right-click the extension
+and choose **Uninstall**.
 
 ## Build from source
 

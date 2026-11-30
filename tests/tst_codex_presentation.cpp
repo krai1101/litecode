@@ -433,7 +433,9 @@ class CodexPresentationTests final : public QObject {
         QVERIFY(meter && meter->visible);
         QCOMPARE(meter->kind, litecode::extensions::NativeControlKind::Progress);
         QCOMPARE(meter->value, 44);
-        QCOMPARE(meter->text, "Context window:\n44% used (56% left)\n207k / 475k tokens used");
+        const QLocale locale;
+        QCOMPARE(meter->text, QString("Context window:\n44% used (56% left)\n%1 / %2 tokens used")
+                                  .arg(locale.toString(207000), locale.toString(475000)));
         QVERIFY(!find(find, layout, "codex.generating"));
         state.busy = true;
         layout = codexComposerLayout(state);
@@ -936,8 +938,6 @@ class CodexPresentationTests final : public QObject {
         QCOMPARE(codexAccountMenu(state).last().text, QString("Sign in"));
         state.signingIn = true;
         QCOMPARE(codexAccountMenu(state).last().text, QString("Cancel sign-in"));
-        QCOMPARE(codexAccountMenu(state, "codex.localMenu.").first().id,
-                 QString("codex.localMenu.identity"));
     }
     void startupUsesLogoAndLaterLoadsUseSpinners() {
         const auto find = [](const auto& self, const litecode::extensions::NativeControl& root,

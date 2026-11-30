@@ -24,6 +24,15 @@ struct ExplorerDeleteRequest final {
     bool directory{false};
 };
 
+struct ExplorerDeletion {
+    struct Entry {
+        QString path;
+        QByteArray identity;
+    };
+    QString workspaceRoot;
+    QVector<Entry> entries;
+};
+
 class ExplorerController final : public QObject {
     Q_OBJECT
 
@@ -39,11 +48,15 @@ class ExplorerController final : public QObject {
     bool openWorkspace(const QString& folderPath, QString* errorMessage = nullptr);
     void setSelectedPath(const QString& path);
     void requestRefresh();
+    bool transferEntries(const QStringList& paths, const QString& destination,
+                         Qt::DropAction action);
     void beginCreate(bool directory, const QString& parentDirectory = {});
     void beginRename(const QString& path = {});
     bool commitEdit(const QString& name);
     void cancelEdit();
     void requestDelete();
+    [[nodiscard]] ExplorerDeletion prepareDeletion(const QStringList& paths);
+    void deleteEntries(const ExplorerDeletion& deletion);
     bool confirmDelete(const QString& path);
     bool confirmPermanentDelete(const QString& path);
     void cancelDelete(const QString& path);
@@ -55,6 +68,7 @@ class ExplorerController final : public QObject {
     void editCancelled();
     void entryCreated(const QString& path, bool directory);
     void entryRenamed(const QString& previousPath, const QString& path);
+    void entryMoved(const QString& previousPath, const QString& path);
     void permanentDeleteConfirmationRequested(const litecode::ui::ExplorerDeleteRequest& request,
                                               const QString& reason);
     void entryDeleted(const QString& path, bool permanently);
@@ -69,6 +83,8 @@ class ExplorerController final : public QObject {
     std::unique_ptr<ExplorerEditRequest> activeEdit_;
     QString pendingDeletePath_;
     QByteArray pendingDeleteIdentity_;
+    bool copying_{};
+    bool deleting_{};
 };
 
 } // namespace litecode::ui

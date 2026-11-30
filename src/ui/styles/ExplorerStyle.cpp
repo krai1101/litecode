@@ -48,7 +48,7 @@ QString ComponentStyleSheets::explorer(const ThemeTokens& tokens) {
             background: @hover;
         }
         QListWidget#workspaceSearchResults::item {
-            min-height: 22px; padding: 0; border: 0;
+            min-height: 22px; padding: 0; border: 0; border-radius: @smallRadiusPx;
         }
         QListWidget#workspaceSearchResults::item:hover { background: @hover; }
         QListWidget#workspaceSearchResults::item:selected {
@@ -70,13 +70,15 @@ QString ComponentStyleSheets::explorer(const ThemeTokens& tokens) {
         }
         QTreeView#fileTree::item { min-height: 24px; }
         QWidget#workspaceRootBar { background: @sidebar; min-height: 23px; }
-        QWidget#workspaceRootBar[selected="true"] { background: @selection; }
+        QWidget#workspaceRootBar[selected="true"] {
+            background: @selection; border-radius: @smallRadiusPx;
+        }
         QToolButton#workspaceRootLabel {
             font-weight: 600; min-height: 23px; padding: 0;
         }
         QToolButton#workspaceRootChevron { background: transparent; border: 0; padding: 0; }
         QToolButton#explorerActionButton {
-            background: transparent; border: 0; border-radius: 3px; color: @muted;
+            background: transparent; border: 0; border-radius: @smallRadiusPx; color: @muted;
             min-width: 22px; max-width: 22px; min-height: 23px; padding: 0;
         }
         QToolButton#explorerActionButton:hover { background: @hover; color: @foreground; }

@@ -65,7 +65,8 @@ struct NativeControl {
     // List items may use a tab to separate a title from trailing metadata.
     QStringList items;
     // Button children describe a structured menu: Button actions/submenus,
-    // disabled Label headers and Separator rows. Leaf actions emit "clicked"
+    // disabled Label rows, Separator rows and inline Column disclosures.
+    // Leaf actions emit "clicked"
     // with their own control id. Menus are mutually exclusive with items.
     QStringList itemIconPaths, itemColors;
     QString helpText, helpUrl;

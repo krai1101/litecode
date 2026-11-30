@@ -1,4 +1,5 @@
 #include "extensions/ExtensionManager.h"
+#include "extensions/NativeExtensionInstaller.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -75,6 +76,41 @@ class ExtensionPackageTests final : public QObject {
         return error_.isEmpty();
     }
   private slots:
+    void bundledExtensionsAreEnabledOnceAndCanBeRemoved() {
+        if (qEnvironmentVariableIsEmpty("LITECODE_PACKAGE_ROOT"))
+            QSKIP("Run after staging the package.");
+        const auto packages = bundledExtensionDirectory(QFileInfo(packagedHost()).absolutePath());
+        QTemporaryDir installed;
+        QVERIFY(installed.isValid());
+        const auto errors = installBundledExtensions(packages, installed.path());
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
+        ExtensionManager manager(installed.path());
+        manager.discover();
+        const auto extensions = manager.extensions();
+        QStringList ids;
+        for (const auto& extension : extensions) {
+            QVERIFY2(extension.enabled, qPrintable(extension.id + ": " + extension.error));
+            ids.append(extension.id);
+        }
+        ids.sort();
+        QCOMPARE(ids, (QStringList{"litecode.codex", "litecode.cpp-debugger",
+                                   "litecode.java-debugger", "litecode.javascript-debugger",
+                                   "litecode.markdown", "litecode.python-debugger"}));
+        QVERIFY(manager.setEnabled("litecode.python-debugger", false));
+        QSignalSpy removed(&manager, &ExtensionManager::uninstallFinished);
+        QVERIFY(manager.uninstall("litecode.javascript-debugger"));
+        QTRY_COMPARE_WITH_TIMEOUT(removed.size(), 1, 15000);
+        QVERIFY2(removed[0][1].toBool(), qPrintable(removed[0][2].toString()));
+        QVERIFY(installBundledExtensions(packages, installed.path()).isEmpty());
+        ExtensionManager restarted(installed.path());
+        restarted.discover();
+        const auto remaining = restarted.extensions();
+        QCOMPARE(remaining.size(), 5);
+        for (const auto& extension : remaining) {
+            QVERIFY(extension.id != "litecode.javascript-debugger");
+            QCOMPARE(extension.enabled, extension.id != "litecode.python-debugger");
+        }
+    }
     void independentExtensionRunsInPackagedHostWithoutDevelopmentRuntime() {
         const auto package = qEnvironmentVariable("LITECODE_PACKAGE_ROOT");
         const auto plugin = qEnvironmentVariable("LITECODE_PACKAGE_PLUGIN");

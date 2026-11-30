@@ -9,7 +9,9 @@ class NativeMarkdownView final : public QTextBrowser, public QTextObjectInterfac
     Q_OBJECT
     Q_INTERFACES(QTextObjectInterface)
   public:
-    NativeMarkdownView(bool contentSized, QWidget* parent, bool allowDocumentResources = true);
+    enum class Presentation { Embedded, EditorDocument };
+    NativeMarkdownView(bool contentSized, QWidget* parent, bool allowDocumentResources = true,
+                       Presentation presentation = Presentation::Embedded);
     void setMarkdownText(const QString& text);
     void setCodeFont(const QFont& font);
     QSizeF intrinsicSize(QTextDocument* document, int position, const QTextFormat& format) override;
@@ -37,6 +39,7 @@ class NativeMarkdownView final : public QTextBrowser, public QTextObjectInterfac
     QFont codeFont_;
     bool contentSized_{};
     bool allowDocumentResources_{};
+    bool editorDocument_{};
     QTimer heightUpdate_;
 };
 } // namespace litecode::ui

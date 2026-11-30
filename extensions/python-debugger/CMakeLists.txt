@@ -27,7 +27,7 @@ file(COPY "${python_debugger_runtime_SOURCE_DIR}/" DESTINATION "${_python_packag
 configure_file(README.md "${_python_package}/README.md" COPYONLY)
 configure_file(${PROJECT_SOURCE_DIR}/LICENSE "${_python_package}/LICENSE" COPYONLY)
 configure_file(assets/python-debugger.png "${_python_package}/python-debugger.png" COPYONLY)
-install(DIRECTORY "${_python_package}/" DESTINATION extensions/python-debugger USE_SOURCE_PERMISSIONS)
+install(DIRECTORY "${_python_package}/" DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}/python-debugger" USE_SOURCE_PERMISSIONS)
 
 configure_file(assets/VSCODE-PYTHON-DEBUGGER-MIT.txt "${_python_package}/licenses/VSCODE-PYTHON-DEBUGGER-MIT.txt" COPYONLY)
 

@@ -61,9 +61,10 @@ QVector<QStringList> fencedLines(const QString& source) {
 }
 } // namespace
 NativeMarkdownView::NativeMarkdownView(bool contentSized, QWidget* parent,
-                                       bool allowDocumentResources)
+                                       bool allowDocumentResources, Presentation presentation)
     : QTextBrowser(parent), codeFont_(QFontDatabase::systemFont(QFontDatabase::FixedFont)),
-      contentSized_(contentSized), allowDocumentResources_(allowDocumentResources) {
+      contentSized_(contentSized), allowDocumentResources_(allowDocumentResources),
+      editorDocument_(presentation == Presentation::EditorDocument) {
     codeFont_.setPixelSize(QFontInfo(font()).pixelSize());
     setFrameShape(QFrame::NoFrame);
     setOpenLinks(false);
@@ -94,20 +95,23 @@ void NativeMarkdownView::setMarkdownText(const QString& text) {
     for (const auto& block : codeBlocks_)
         delete block.widget.data();
     codeBlocks_.clear();
-    document()->setDocumentMargin(0);
+    document()->setDocumentMargin(editorDocument_ ? 30 : 0);
     document()->setIndentWidth(QFontInfo(font()).pixelSize() * 1.5);
-    document()->setMarkdown(text, QTextDocument::MarkdownNoHTML);
+    QTextDocument::MarkdownFeatures features = QTextDocument::MarkdownNoHTML;
+    if (editorDocument_)
+        features |= QTextDocument::MarkdownDialectGitHub;
+    document()->setMarkdown(text, features);
     createCodeBlocks(text);
     applyCodeFont();
-    // Codex's prose CSS uses weight 600 for strong text, rather than Qt's
-    // Markdown default of 700. Keep source emphasis without making it heavier.
+    // Keep strong text more restrained in compact, embedded Markdown.
     QVector<QPair<int, int>> strong;
-    for (auto block = document()->begin(); block.isValid(); block = block.next())
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const auto fragment = it.fragment();
-            if (fragment.isValid() && fragment.charFormat().fontWeight() >= QFont::Bold)
-                strong.append({fragment.position(), fragment.length()});
-        }
+    if (!editorDocument_)
+        for (auto block = document()->begin(); block.isValid(); block = block.next())
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (fragment.isValid() && fragment.charFormat().fontWeight() >= QFont::Bold)
+                    strong.append({fragment.position(), fragment.length()});
+            }
     QTextCursor cursor(document());
     cursor.beginEditBlock();
     for (const auto& range : strong) {
@@ -120,18 +124,37 @@ void NativeMarkdownView::setMarkdownText(const QString& text) {
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
         auto format = block.blockFormat();
         if (!format.boolProperty(codeBlock) && !format.nonBreakableLines()) {
-            format.setTopMargin(format.headingLevel() ? 12 : 0);
-            format.setBottomMargin(!block.next().isValid() ? 0 : block.textList() ? 4 : 12);
-            if (format.headingLevel())
+            const auto heading = format.headingLevel();
+            const auto* list = block.textList();
+            format.setTopMargin(heading && (!editorDocument_ || block.previous().isValid())
+                                    ? (editorDocument_ ? 18 : 12)
+                                    : 0);
+            const bool continuesList =
+                list && block.next().isValid() && block.next().textList() == list;
+            const int gap = editorDocument_ ? (continuesList ? 1 : 17) : (list ? 4 : 12);
+            format.setBottomMargin(block.next().isValid() ? gap : 0);
+            if (heading)
                 format.setLineHeight(125, QTextBlockFormat::ProportionalHeight);
             else
                 format.setLineHeight(QFontInfo(font()).pixelSize() * 1.5,
                                      QTextBlockFormat::MinimumHeight);
             cursor.setPosition(block.position());
             cursor.setBlockFormat(format);
+            if (editorDocument_ && heading >= 1 && heading <= 6 && block.length() > 1) {
+                constexpr int headingSizes[] = {34, 27, 23, 20, 18, 16};
+                QTextCharFormat title;
+                title.setFontWeight(QFont::Bold);
+                title.setProperty(QTextFormat::FontPixelSize, headingSizes[heading - 1]);
+                cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+                cursor.mergeCharFormat(title);
+            }
         }
     }
     cursor.endEditBlock();
+    if (editorDocument_) {
+        moveCursor(QTextCursor::Start);
+        verticalScrollBar()->setValue(0);
+    }
     positionCodeBlocks();
 }
 void NativeMarkdownView::setCodeFont(const QFont& font) {

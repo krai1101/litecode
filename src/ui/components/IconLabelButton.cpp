@@ -1,6 +1,7 @@
 #include "ui/components/IconLabelButton.h"
 #include "ui/Theme.h"
 #include "ui/ThemedIcon.h"
+#include "ui/components/TreeDisclosure.h"
 #include "ui/styles/ComponentStyleSheets.h"
 #include <QFile>
 #include <QFontDatabase>
@@ -161,12 +162,7 @@ void IconLabelButton::paintEvent(QPaintEvent*) {
     // visual feedback must not change the action's enabled state or text colour.
     if (!isEnabled() && underMouse() && property("uiDisabledHoverFeedback").toBool()) {
         const auto theme = Theme::tokens(qApp->property("litecodeDarkTheme").toBool());
-        painter.save();
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(theme.hover);
-        painter.drawRoundedRect(QRectF(rect()), 8, 8);
-        painter.restore();
+        paintTreeRowHighlight(painter, rect(), theme.hover);
     }
     const auto area = contentsRect();
     painter.setClipRect(area);

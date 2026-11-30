@@ -1,4 +1,5 @@
 #include "ChatSession.h"
+#include <QUuid>
 #include <utility>
 
 namespace litecode::codex {
@@ -22,12 +23,52 @@ void ChatSession::refreshAccount() {
                     resume(threadId_);
             }
         });
+    refreshRateLimits();
+}
+
+void ChatSession::refreshRateLimits() {
+    const auto generation = ++rateLimitsGeneration_;
+    const auto authGeneration = authGeneration_;
     server_.request("account/rateLimits/read", {},
-        [this, generation](const QJsonObject& result, const QString&) {
-            if (generation == accountGeneration_) {
+        [this, generation, authGeneration](const QJsonObject& result, const QString& errorText) {
+            if (generation == rateLimitsGeneration_ && authGeneration == authGeneration_ &&
+                errorText.isEmpty()) {
                 limits_ = result;
                 emit accountChanged();
             }
+        });
+}
+
+void ChatSession::resetUsage() {
+    const auto allowed = limits_.value("ordinaryUsageAllowed");
+    if (!server_.ready() || account_.isEmpty() || authBusy() || resetUsagePending_ ||
+        !allowed.isBool() || allowed.toBool() ||
+        limits_.value("rateLimitResetCredits").toObject().value("availableCount").toInt() <= 0)
+        return;
+    if (resetUsageKey_.isEmpty())
+        resetUsageKey_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    resetUsagePending_ = true;
+    emit accountChanged();
+    const auto generation = authGeneration_;
+    server_.request("account/rateLimitResetCredit/consume", {{"idempotencyKey", resetUsageKey_}},
+        [this, generation](const QJsonObject& result, const QString&) {
+            if (generation != authGeneration_)
+                return;
+            resetUsagePending_ = false;
+            const auto outcome = result.value("outcome").toString();
+            if (outcome.isEmpty()) {
+                emit accountChanged();
+                emit error(tr("Could not confirm the usage reset. Try again."));
+                return;
+            }
+            resetUsageKey_.clear();
+            limits_.remove("rateLimitResetCredits");
+            emit accountChanged();
+            if (outcome == "noCredit")
+                emit error(tr("No usage reset credits are available."));
+            else if (outcome == "nothingToReset")
+                emit error(tr("No usage window is eligible for a reset."));
+            refreshRateLimits();
         });
 }
 
@@ -98,7 +139,7 @@ void ChatSession::cancelSignIn() {
 }
 
 void ChatSession::signOut() {
-    if (!server_.ready() || authBusy())
+    if (!server_.ready() || authBusy() || resetUsagePending_)
         return;
     if (busy()) {
         emit error(tr("Stop the turn before signing out."));
@@ -123,6 +164,7 @@ void ChatSession::signOut() {
                 loginId_.clear();
                 deviceCode_.clear();
                 limits_ = {};
+                resetUsageKey_.clear();
                 models_ = {};
                 ++catalogGeneration_;
                 ++historyGeneration_;

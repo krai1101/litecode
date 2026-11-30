@@ -53,7 +53,7 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     selector_->setObjectName("debugConfigurationPicker");
     selector_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     selector_->setMinimumWidth(28);
-    selector_->setMinimumContentsLength(10);
+    selector_->setMinimumContentsLength(0);
     selector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     launchLayout->addWidget(selector_, 1);
     actions->addWidget(launchGroup_, 1);

@@ -1,5 +1,6 @@
 #include "ui/components/TreeDisclosure.h"
 #include "ui/ThemedIcon.h"
+#include "ui/components/ComponentTokens.h"
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPersistentModelIndex>
@@ -11,8 +12,10 @@ namespace litecode::ui::components {
 namespace {
 class TreeDisclosure final : public QObject {
   public:
-    TreeDisclosure(QTreeView& tree, std::function<bool(const QModelIndex&)> expandable)
-        : QObject(&tree), tree_(tree), expandable_(std::move(expandable)) {
+    TreeDisclosure(QTreeView& tree, std::function<bool(const QModelIndex&)> expandable,
+                   bool preserveSelection)
+        : QObject(&tree), tree_(tree), expandable_(std::move(expandable)),
+          preserveSelection_(preserveSelection) {
         tree_.setExpandsOnDoubleClick(false);
         tree_.viewport()->installEventFilter(this);
     }
@@ -27,6 +30,11 @@ class TreeDisclosure final : public QObject {
             return false;
         const auto row = tree_.indexAt(mouse->position().toPoint()).siblingAtColumn(0);
         if (event->type() == QEvent::MouseButtonPress) {
+            if (preserveSelection_ &&
+                mouse->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier)) {
+                pressed_ = QPersistentModelIndex{};
+                return false;
+            }
             pressed_ = QPersistentModelIndex(row);
             expandedAtPress_ = row.isValid() && tree_.isExpanded(row);
         } else {
@@ -48,16 +56,25 @@ class TreeDisclosure final : public QObject {
     std::function<bool(const QModelIndex&)> expandable_;
     QPersistentModelIndex pressed_;
     bool expandedAtPress_{};
+    bool preserveSelection_{};
 };
 } // namespace
 
-void enableTreeRowDisclosure(QTreeView& tree, std::function<bool(const QModelIndex&)> expandable) {
-    new TreeDisclosure(tree, std::move(expandable));
+void enableTreeRowDisclosure(QTreeView& tree, std::function<bool(const QModelIndex&)> expandable,
+                             bool preserveSelection) {
+    new TreeDisclosure(tree, std::move(expandable), preserveSelection);
 }
 
 void paintTreeRowHighlight(QPainter& painter, const QRect& row, const QColor& color) {
-    if (color.isValid())
-        painter.fillRect(row, color);
+    if (!color.isValid() || row.isEmpty())
+        return;
+    constexpr int radius = ComponentMetrics{}.radiusSmall;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(row), radius, radius);
+    painter.restore();
 }
 
 void paintTreeDisclosure(QPainter& painter, const QRect& branch, bool expanded, bool dark) {

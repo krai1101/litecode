@@ -9,36 +9,36 @@
 #include <QVBoxLayout>
 namespace litecode::ui::components {
 CircularProgress::CircularProgress(QWidget* parent) : QProgressBar(parent) {
+    setCursor(Qt::PointingHandCursor);
     setProperty("customTooltip", true);
     qApp->installEventFilter(this);
     setRange(0, 100);
     setTextVisible(false);
     setFixedSize(24, 24);
-    tip_ = new QFrame(this, Qt::ToolTip | Qt::FramelessWindowHint);
+    tip_ = new QFrame(this, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
+                                Qt::WindowTransparentForInput);
     tip_->setObjectName("circularProgressTip");
     tip_->setAttribute(Qt::WA_TranslucentBackground);
     tip_->setAttribute(Qt::WA_ShowWithoutActivating);
     auto* layout = new QVBoxLayout(tip_);
-    layout->setContentsMargins(0, 0, 0, 0);
-    details_ = new QLabel(tip_);
-    details_->setTextFormat(Qt::RichText);
+    layout->setContentsMargins(5, 5, 5, 6);
+    auto* surface = new PopupSurface(tip_);
+    surface->contentLayout()->setContentsMargins(12, 7, 12, 7);
+    layout->addWidget(surface);
+    details_ = new QLabel(surface);
+    details_->setTextFormat(Qt::PlainText);
     details_->setAlignment(Qt::AlignCenter);
-    details_->setStyleSheet("background:#3b3b3b;color:white;border-radius:14px;"
-                            "padding:8px 14px;font-size:12px;font-weight:400;");
-    layout->addWidget(details_);
+    surface->contentLayout()->addWidget(details_);
 }
 void CircularProgress::setDetails(const QString& text) {
+    if (accessibleDescription() == text)
+        return;
     setAccessibleDescription(text);
     setToolTip(text);
-    const auto lines = text.split('\n');
-    QStringList escaped;
-    for (const auto& line : lines)
-        escaped.append(line.toHtmlEscaped());
-    if (!escaped.isEmpty())
-        escaped[0] = "<span style='color:#bbbbbb'>" + escaped[0] + "</span>";
-    details_->setText(escaped.join("<br>"));
+    details_->setText(text);
     if (tip_->isVisible())
-        tip_->setGeometry(PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true));
+        tip_->setGeometry(
+            PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true, Qt::AlignHCenter));
 }
 void CircularProgress::paintEvent(QPaintEvent*) {
     QPainter painter(this);
@@ -53,8 +53,9 @@ void CircularProgress::paintEvent(QPaintEvent*) {
     painter.drawArc(ring, 90 * 16, -qBound(0, value(), 100) * 360 * 16 / 100);
 }
 bool CircularProgress::event(QEvent* event) {
-    if (event->type() == QEvent::ToolTip) {
-        tip_->setGeometry(PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true));
+    if (event->type() == QEvent::ToolTip && !accessibleDescription().isEmpty()) {
+        tip_->setGeometry(
+            PopupSurface::anchoredGeometry(*this, tip_->sizeHint(), true, true, Qt::AlignHCenter));
         tip_->show();
         event->accept();
         return true;

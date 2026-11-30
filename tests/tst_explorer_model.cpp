@@ -1,19 +1,29 @@
 #include "core/FileSystemPath.h"
+#include "core/SettingsService.h"
 #include "editor/DocumentSession.h"
 #include "ui/EditorArea.h"
+#include "ui/MainWindow.h"
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/controllers/EditorSessionController.h"
 #include "ui/controllers/ExplorerController.h"
 #include "ui/explorer/ExplorerFileSystemModel.h"
 #include "ui/explorer/ExplorerTreeView.h"
+#include "workspace/WorkspaceReplace.h"
+#include "workspace/WorkspaceSearch.h"
 #include "workspace/WorkspaceService.h"
 
+#include <QClipboard>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QFile>
+#include <QMimeData>
+#include <QScopeGuard>
+#include <QShortcut>
 #include <QSignalSpy>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest>
 
 #include <algorithm>
@@ -37,6 +47,8 @@ class ExplorerModelTest final : public QObject {
     void creatingExistingEntriesDoesNotOverwriteThem();
     void externalParentRemovalCancelsInlineCreate();
     void deletionUsesConfiguredTrashOperation();
+    void multipleSelectedEntriesGoToTrash();
+    void changedBatchDeletionLeavesSelectionIntact();
     void trashDeleteRejectsReplacementAtConfirmedPath();
     void trashFailureRequiresExplicitPermanentDeletion();
     void permanentDeleteRejectsReplacementAtConfirmedPath();
@@ -50,6 +62,11 @@ class ExplorerModelTest final : public QObject {
     void deletedStateRemainsIndependentFromUnsavedEdits();
     void saveAsRejectsPathOpenInAnotherTab();
     void gitDecorationsColorFilesAndPropagateToFolders();
+    void modifiedClicksSelectWithoutOpeningFiles();
+    void clipboardShortcutsTransferMultipleSelectedFiles();
+    void externalDropTargetsFolderAndCopiesFiles();
+    void movingSelectedEntriesRebindsOpenDocuments();
+    void invalidBatchDropLeavesSourceEntriesInPlace();
 };
 
 namespace {
@@ -65,6 +82,215 @@ QModelIndex startLoadingRoot(ExplorerFileSystemModel& model, const QString& path
 }
 
 } // namespace
+
+void ExplorerModelTest::modifiedClicksSelectWithoutOpeningFiles() {
+    QTemporaryDir workspace;
+    for (const auto* name : {"a.txt", "b.txt", "c.txt"})
+        createFile(workspace.filePath(name));
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    tree.setRootIndex(startLoadingRoot(model, workspace.path()));
+    tree.resize(360, 240);
+    tree.show();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 3);
+    const QPersistentModelIndex first(model.index(0, 0, tree.rootIndex()));
+    const QPersistentModelIndex last(model.index(2, 0, tree.rootIndex()));
+    QTRY_VERIFY(tree.visualRect(last).isValid());
+    const auto click = [&](const QModelIndex& index, Qt::KeyboardModifiers modifiers) {
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, modifiers,
+                          tree.visualRect(index).center());
+    };
+    QSignalSpy clicks(&tree, &ExplorerTreeView::entryClicked);
+    click(first, {});
+    QCOMPARE(clicks.size(), 1);
+    click(last, Qt::ControlModifier);
+    QCOMPARE(tree.selectionModel()->selectedRows().size(), 2);
+    click(last, Qt::ControlModifier);
+    QCOMPARE(tree.selectionModel()->selectedRows(), QModelIndexList{first});
+    click(first, {});
+    click(last, Qt::ShiftModifier);
+    QCOMPARE(tree.selectionModel()->selectedRows().size(), 3);
+    QCOMPARE(clicks.size(), 2);
+}
+
+void ExplorerModelTest::clipboardShortcutsTransferMultipleSelectedFiles() {
+    auto* clipboard = QApplication::clipboard();
+    auto previousClipboard = std::make_unique<QMimeData>();
+    if (const auto* previous = clipboard->mimeData())
+        for (const auto& format : previous->formats())
+            previousClipboard->setData(format, previous->data(format));
+    const auto restoreClipboard = qScopeGuard([&] {
+        if (previousClipboard->formats().isEmpty())
+            clipboard->clear();
+        else
+            clipboard->setMimeData(previousClipboard.release());
+    });
+    QTemporaryDir root;
+    const auto first = root.filePath("first.txt");
+    const auto second = root.filePath("second.txt");
+    const auto copyFolder = root.filePath("copies");
+    const auto moveFolder = root.filePath("moved");
+    QVERIFY(QDir().mkpath(copyFolder));
+    QVERIFY(QDir().mkpath(moveFolder));
+    createFile(first);
+    createFile(second);
+
+    WorkspaceService workspace;
+    QVERIFY(workspace.openFolder(root.path()));
+    ExplorerController controller(workspace);
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    tree.setRootIndex(startLoadingRoot(model, root.path()));
+    tree.resize(360, 240);
+    tree.show();
+    tree.setFocus();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 4);
+    QShortcut editorPaste(QKeySequence(QKeySequence::Paste), &tree);
+    QSignalSpy intercepted(&editorPaste, &QShortcut::activated);
+    QSignalSpy pastes(&tree, &ExplorerTreeView::filesPasted);
+    QSignalSpy failures(&controller, &ExplorerController::operationFailed);
+    connect(&tree, &ExplorerTreeView::filesPasted, &controller,
+            [&](const QStringList& paths, const QString& folder, Qt::DropAction action) {
+                if (controller.transferEntries(paths, folder, action) && action == Qt::MoveAction)
+                    tree.clearCutClipboard();
+            });
+    const auto selectFiles = [&] {
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier,
+                          tree.visualRect(model.index(first)).center());
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::ControlModifier,
+                          tree.visualRect(model.index(second)).center());
+        QCOMPARE(tree.selectionModel()->selectedRows().size(), 2);
+    };
+    const auto key = [&](Qt::Key value) { QTest::keyClick(&tree, value, Qt::ControlModifier); };
+    selectFiles();
+    key(Qt::Key_C);
+    QVERIFY(tree.canPasteFiles());
+    tree.setCurrentIndex(model.index(copyFolder));
+    key(Qt::Key_V);
+    QCOMPARE(pastes.size(), 1);
+    QCOMPARE(pastes.constLast().at(2).value<Qt::DropAction>(), Qt::CopyAction);
+    QTRY_VERIFY(QFileInfo::exists(root.filePath("copies/first.txt")));
+    QTRY_VERIFY(QFileInfo::exists(root.filePath("copies/second.txt")));
+    QVERIFY(QFileInfo::exists(first));
+    QVERIFY(QFileInfo::exists(second));
+
+    selectFiles();
+    key(Qt::Key_X);
+    tree.setCurrentIndex(model.index(moveFolder));
+    key(Qt::Key_V);
+    QCOMPARE(pastes.size(), 2);
+    QCOMPARE(pastes.constLast().at(2).value<Qt::DropAction>(), Qt::MoveAction);
+    QCOMPARE(QDir::cleanPath(pastes.constLast().at(1).toString()), moveFolder);
+    QCOMPARE(pastes.constLast().at(0).toStringList().size(), 2);
+    QVERIFY2(failures.isEmpty(), qPrintable(failures.value(0).value(0).toString()));
+    QVERIFY(QFileInfo::exists(root.filePath("moved/first.txt")));
+    QVERIFY(QFileInfo::exists(root.filePath("moved/second.txt")));
+    QVERIFY(!QFileInfo::exists(first));
+    QVERIFY(!QFileInfo::exists(second));
+    QVERIFY(!tree.canPasteFiles());
+    QVERIFY(intercepted.isEmpty());
+}
+
+void ExplorerModelTest::externalDropTargetsFolderAndCopiesFiles() {
+    QTemporaryDir root, outside;
+    QVERIFY(QDir(root.path()).mkdir("destination"));
+    const auto source = outside.filePath("sample.txt");
+    createFile(source);
+    WorkspaceService workspace;
+    QVERIFY(workspace.openFolder(root.path()));
+    ExplorerController controller(workspace);
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    tree.setRootIndex(startLoadingRoot(model, root.path()));
+    tree.resize(360, 240);
+    tree.show();
+    const auto folder = root.filePath("destination");
+    QTRY_VERIFY(tree.visualRect(model.index(folder)).isValid());
+    connect(&tree, &ExplorerTreeView::filesDropped, &controller,
+            &ExplorerController::transferEntries);
+
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(source)});
+    const auto position = tree.visualRect(model.index(folder)).center();
+    QDragEnterEvent enter(position, Qt::CopyAction, &data, Qt::LeftButton, {});
+    QApplication::sendEvent(tree.viewport(), &enter);
+    QVERIFY(enter.isAccepted());
+    QDropEvent drop(position, Qt::CopyAction, &data, Qt::LeftButton, {});
+    QApplication::sendEvent(tree.viewport(), &drop);
+    QVERIFY(drop.isAccepted());
+    QTRY_VERIFY(QFileInfo::exists(root.filePath("destination/sample.txt")));
+    QVERIFY(QFileInfo::exists(source));
+}
+
+void ExplorerModelTest::movingSelectedEntriesRebindsOpenDocuments() {
+    QTemporaryDir root;
+    QDir directory(root.path());
+    QVERIFY(directory.mkpath("source/nested"));
+    QVERIFY(directory.mkdir("destination"));
+    const auto source = root.filePath("source");
+    const auto nested = root.filePath("source/nested/file.txt");
+    const auto extra = root.filePath("extra.txt");
+    createFile(nested);
+    createFile(extra);
+    ExplorerFileSystemModel model;
+    startLoadingRoot(model, root.path());
+    QTRY_VERIFY(model.index(source).isValid());
+    model.fetchMore(model.index(source));
+    const auto nestedDirectory = root.filePath("source/nested");
+    QTRY_VERIFY(model.index(nestedDirectory).isValid());
+    model.fetchMore(model.index(nestedDirectory));
+    QTRY_VERIFY(model.index(nested).isValid());
+
+    EditorArea editor;
+    EditorSessionController sessions(editor);
+    QSignalSpy opened(&editor, &EditorArea::documentOpened);
+    QVERIFY(sessions.openFile(nested));
+    QTRY_COMPARE(opened.size(), 1);
+
+    WorkspaceService workspace;
+    QVERIFY(workspace.openFolder(root.path()));
+    ExplorerController controller(workspace);
+    connect(&controller, &ExplorerController::entryMoved, &sessions,
+            &EditorSessionController::handlePathRenamed);
+    QSignalSpy moved(&controller, &ExplorerController::entryMoved);
+    QSignalSpy failures(&controller, &ExplorerController::operationFailed);
+    const QStringList selected{nested, source, extra};
+    model.withDirectoryWatchesPaused(selected, [&] {
+        editor.withFileWatchesPaused(selected, [&] {
+            controller.transferEntries(selected, root.filePath("destination"), Qt::MoveAction);
+        });
+    });
+    QVERIFY2(failures.isEmpty(), qPrintable(failures.value(0).value(0).toString()));
+    QCOMPARE(moved.size(), 2);
+    QVERIFY(!QFileInfo::exists(nested));
+    QVERIFY(!QFileInfo::exists(extra));
+    QVERIFY(QFileInfo::exists(root.filePath("destination/extra.txt")));
+    QVERIFY(litecode::core::pathsReferToSameEntry(
+        editor.currentFile(), root.filePath("destination/source/nested/file.txt")));
+}
+
+void ExplorerModelTest::invalidBatchDropLeavesSourceEntriesInPlace() {
+    QTemporaryDir root;
+    QVERIFY(QDir(root.path()).mkpath("source/nested"));
+    QVERIFY(QDir(root.path()).mkdir("destination"));
+    const auto source = root.filePath("source");
+    const auto first = root.filePath("first.txt");
+    const auto duplicate = root.filePath("duplicate.txt");
+    createFile(first);
+    createFile(duplicate);
+    createFile(root.filePath("destination/duplicate.txt"));
+    WorkspaceService workspace;
+    QVERIFY(workspace.openFolder(root.path()));
+    QString error;
+    QVERIFY(!workspace.transferPaths({first, duplicate}, root.filePath("destination"), false,
+                                     nullptr, &error));
+    QVERIFY(
+        !workspace.transferPaths({source}, root.filePath("source/nested"), false, nullptr, &error));
+    QVERIFY(QFileInfo::exists(first));
+    QVERIFY(QFileInfo::exists(duplicate));
+    QVERIFY(QFileInfo::exists(source));
+    QVERIFY(!QFileInfo::exists(root.filePath("destination/first.txt")));
+}
 
 void ExplorerModelTest::gitDecorationsColorFilesAndPropagateToFolders() {
     QTemporaryDir workspace;
@@ -296,6 +522,79 @@ void ExplorerModelTest::deletionUsesConfiguredTrashOperation() {
     QCOMPARE(permanentConfirmation.size(), 0);
     QVERIFY(!QFileInfo::exists(sourcePath));
     QVERIFY(QFileInfo::exists(destinationPath));
+}
+
+void ExplorerModelTest::multipleSelectedEntriesGoToTrash() {
+    const auto originalTheme = qApp->property("litecodeDarkTheme");
+    const auto originalPalette = qApp->palette();
+    const auto originalStyle = qApp->styleSheet();
+    const auto restoreTheme = qScopeGuard([&] {
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+        qApp->setProperty("litecodeDarkTheme", originalTheme);
+    });
+    QTemporaryDir root, trash, settingsDirectory;
+    const auto folder = root.filePath("folder");
+    const auto child = root.filePath("folder/child.txt");
+    const auto file = root.filePath("file.txt");
+    QVERIFY(QDir().mkpath(folder));
+    createFile(child);
+    createFile(file);
+    WorkspaceService workspace([&trash](const QString& source, QString*) {
+        return QDir().rename(source, trash.filePath(QFileInfo(source).fileName()));
+    });
+    litecode::core::SettingsService settings(settingsDirectory.filePath("settings.ini"));
+    litecode::workspace::WorkspaceSearch search, quickOpen;
+    litecode::workspace::WorkspaceReplace replace;
+    litecode::ui::MainWindow window(settings, workspace, {search, quickOpen, replace}, false);
+    QVERIFY(window.openWorkspaceFolder(root.path()));
+    auto* tree = window.findChild<ExplorerTreeView*>("fileTree");
+    auto* controller = window.findChild<ExplorerController*>();
+    QVERIFY(tree);
+    QVERIFY(controller);
+    auto* model = qobject_cast<ExplorerFileSystemModel*>(tree->model());
+    QVERIFY(model);
+    QTRY_VERIFY(model->index(folder).isValid());
+    tree->expand(model->index(folder));
+    QTRY_VERIFY(model->index(child).isValid() && model->index(file).isValid());
+    for (const auto& path : {child, file, folder})
+        tree->selectionModel()->select(model->index(path),
+                                       QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    QCOMPARE(tree->selectionModel()->selectedRows().size(), 3);
+    QSignalSpy removed(controller, &ExplorerController::entryDeleted);
+    QSignalSpy failed(controller, &ExplorerController::operationFailed);
+    QTest::keyClick(tree, Qt::Key_Delete);
+    QCOMPARE(removed.size(), 2);
+    QVERIFY(failed.isEmpty());
+    QVERIFY(!QFileInfo::exists(folder));
+    QVERIFY(!QFileInfo::exists(file));
+    QVERIFY(QFileInfo::exists(trash.filePath("folder/child.txt")));
+    QVERIFY(QFileInfo::exists(trash.filePath("file.txt")));
+}
+
+void ExplorerModelTest::changedBatchDeletionLeavesSelectionIntact() {
+    QTemporaryDir root;
+    const auto first = root.filePath("first.txt");
+    const auto second = root.filePath("second.txt");
+    createFile(first);
+    createFile(second);
+    int trashCalls = 0;
+    WorkspaceService workspace([&trashCalls](const QString&, QString*) {
+        ++trashCalls;
+        return false;
+    });
+    QVERIFY(workspace.openFolder(root.path()));
+    ExplorerController controller(workspace);
+    const auto deletion = controller.prepareDeletion({first, second});
+    QCOMPARE(deletion.entries.size(), 2);
+    QVERIFY(QFile::rename(second, root.filePath("previous.txt")));
+    createFile(second);
+    QSignalSpy failed(&controller, &ExplorerController::operationFailed);
+    controller.deleteEntries(deletion);
+    QCOMPARE(trashCalls, 0);
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(QFileInfo::exists(first));
+    QVERIFY(QFileInfo::exists(second));
 }
 
 void ExplorerModelTest::trashDeleteRejectsReplacementAtConfirmedPath() {

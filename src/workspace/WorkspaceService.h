@@ -3,6 +3,8 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <QVector>
 
 #include <functional>
 
@@ -26,6 +28,11 @@ struct WorkspaceNameValidation final {
     [[nodiscard]] bool valid() const noexcept { return issue == WorkspaceNameIssue::None; }
 };
 
+struct WorkspacePathMove {
+    QString previousPath;
+    QString path;
+};
+
 class WorkspaceService final : public QObject {
     Q_OBJECT
 
@@ -47,6 +54,8 @@ class WorkspaceService final : public QObject {
                     QString* errorMessage = nullptr);
     bool movePath(const QString& path, const QString& destinationDirectory,
                   QString* movedPath = nullptr, QString* errorMessage = nullptr);
+    bool transferPaths(const QStringList& paths, const QString& destinationDirectory, bool copy,
+                       QVector<WorkspacePathMove>* moves, QString* errorMessage = nullptr);
     bool movePathToTrash(const QString& path, QString* errorMessage = nullptr);
     bool movePathToTrash(const QString& path, const QByteArray& expectedIdentity,
                          QString* errorMessage = nullptr);

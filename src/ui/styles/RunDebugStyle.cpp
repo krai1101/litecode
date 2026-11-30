@@ -9,7 +9,7 @@ QString ComponentStyleSheets::runDebug(const ThemeTokens& tokens) {
         }
         QWidget#runDebugToolbar QToolButton {
             padding: 0; min-width: 24px; min-height: 24px;
-            background: transparent; border: 0; border-radius: 3px;
+            background: transparent; border: 0; border-radius: @smallRadiusPx;
         }
         QWidget#runDebugToolbar QToolButton:hover { background: @hover; }
         QWidget#debugLaunchGroup {
@@ -44,7 +44,8 @@ QString ComponentStyleSheets::runDebug(const ThemeTokens& tokens) {
         QTreeWidget#debugBreakpoints::indicator:checked { image: url(:/icons/@debugCheckIcon); }
         QToolButton#debugCollapseVariablesButton,
         QToolButton#debugAddWatchButton {
-            background: @sidebar; border: 0; min-width: 22px; min-height: 22px;
+            background: @sidebar; border: 0; border-radius: @smallRadiusPx;
+            min-width: 22px; min-height: 22px;
         }
         QToolButton#debugCollapseVariablesButton:hover,
         QToolButton#debugAddWatchButton:hover { background: @hover; }

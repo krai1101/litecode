@@ -1,7 +1,14 @@
 #include "ui/controllers/ExplorerController.h"
+#include "core/FileSystemPath.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QScopedValueRollback>
+#include <QSet>
+#include <QtConcurrent>
+#include <algorithm>
+#include <utility>
 
 namespace litecode::ui {
 
@@ -38,6 +45,44 @@ void ExplorerController::setSelectedPath(const QString& path) {
 void ExplorerController::requestRefresh() {
     if (workspace_.hasWorkspace())
         emit refreshRequested(workspace_.rootPath());
+}
+
+bool ExplorerController::transferEntries(const QStringList& paths, const QString& destination,
+                                         Qt::DropAction action) {
+    if (action == Qt::MoveAction) {
+        QVector<workspace::WorkspacePathMove> moves;
+        QString error;
+        const bool succeeded = workspace_.transferPaths(paths, destination, false, &moves, &error);
+        for (const auto& move : moves)
+            emit entryMoved(move.previousPath, move.path);
+        if (!succeeded)
+            emit operationFailed(error);
+        return succeeded;
+    }
+    if (action != Qt::CopyAction)
+        return false;
+    if (copying_) {
+        emit operationFailed(tr("An Explorer copy is already in progress."));
+        return false;
+    }
+    const auto root = workspace_.rootPath();
+    copying_ = true;
+    auto* copy = new QFutureWatcher<QString>(this);
+    connect(copy, &QFutureWatcher<QString>::finished, this, [this, copy] {
+        const auto error = copy->result();
+        copy->deleteLater();
+        copying_ = false;
+        if (!error.isEmpty())
+            emit operationFailed(error);
+    });
+    copy->setFuture(QtConcurrent::run([paths, destination, root] {
+        workspace::WorkspaceService workspace;
+        QString error;
+        if (workspace.openFolder(root, &error))
+            workspace.transferPaths(paths, destination, true, nullptr, &error);
+        return error;
+    }));
+    return true;
 }
 
 void ExplorerController::beginCreate(bool directory, const QString& parentDirectory) {
@@ -124,20 +169,81 @@ void ExplorerController::cancelEdit() {
     emit editCancelled();
 }
 
-void ExplorerController::requestDelete() {
-    const QString path = resolvedSelection(selectedPath_);
-    if (path.isEmpty() || path == workspace_.rootPath()) {
-        emit operationFailed(tr("Choose an item inside the workspace to delete."));
+void ExplorerController::requestDelete() { deleteEntries(prepareDeletion({selectedPath_})); }
+
+ExplorerDeletion ExplorerController::prepareDeletion(const QStringList& paths) {
+    ExplorerDeletion deletion{workspace_.rootPath(), {}};
+    const auto sensitivity = core::fileSystemCaseSensitivity(deletion.workspaceRoot);
+    const auto key = [sensitivity](const QString& path) {
+        const auto clean = QDir::fromNativeSeparators(path);
+        return sensitivity == Qt::CaseSensitive ? clean : clean.toCaseFolded();
+    };
+    QSet<QString> seen, selectedDirectories;
+    QStringList selection;
+    for (const auto& requested : paths) {
+        const auto path = resolvedSelection(requested);
+        if (path.isEmpty() || key(path) == key(deletion.workspaceRoot)) {
+            emit operationFailed(tr("Choose items inside the workspace to delete."));
+            return {};
+        }
+        const auto normalized = key(path);
+        if (seen.contains(normalized))
+            continue;
+        seen.insert(normalized);
+        selection.append(path);
+        const QFileInfo entry(path);
+        if (entry.isDir() && !entry.isSymLink() && !entry.isJunction())
+            selectedDirectories.insert(normalized);
+    }
+    for (const auto& path : selection) {
+        // A selected directory already includes its visible selected children.
+        bool covered = false;
+        auto parent = QFileInfo(path).absolutePath();
+        while (key(parent) != key(deletion.workspaceRoot)) {
+            if (selectedDirectories.contains(key(parent))) {
+                covered = true;
+                break;
+            }
+            const auto next = QFileInfo(parent).absolutePath();
+            if (next == parent)
+                break;
+            parent = next;
+        }
+        if (covered)
+            continue;
+        auto identity = workspace::WorkspaceService::entryIdentity(path);
+        if (identity.isEmpty()) {
+            emit operationFailed(tr("A selected item could not be identified safely."));
+            return {};
+        }
+        deletion.entries.append({path, std::move(identity)});
+    }
+    return deletion;
+}
+
+void ExplorerController::deleteEntries(const ExplorerDeletion& deletion) {
+    if (deleting_ || deletion.entries.isEmpty())
+        return;
+    const QScopedValueRollback guard(deleting_, true);
+    const auto changed = [&](const ExplorerDeletion::Entry& entry) {
+        return workspace_.rootPath() != deletion.workspaceRoot ||
+               workspace::WorkspaceService::entryIdentity(entry.path) != entry.identity;
+    };
+    if (std::any_of(deletion.entries.cbegin(), deletion.entries.cend(), changed)) {
+        emit operationFailed(tr("An item selected for deletion has changed."));
         return;
     }
-    pendingDeletePath_ = path;
-    pendingDeleteIdentity_ = workspace::WorkspaceService::entryIdentity(path);
-    if (pendingDeleteIdentity_.isEmpty()) {
-        pendingDeletePath_.clear();
-        emit operationFailed(tr("The selected item could not be identified safely."));
-        return;
+    for (const auto& entry : deletion.entries) {
+        if (changed(entry)) {
+            emit operationFailed(tr("An item selected for deletion has changed."));
+            break;
+        }
+        pendingDeletePath_ = entry.path;
+        pendingDeleteIdentity_ = entry.identity;
+        (void)confirmDelete(entry.path);
+        if (!pendingDeletePath_.isEmpty())
+            break;
     }
-    (void)confirmDelete(path);
 }
 
 bool ExplorerController::confirmDelete(const QString& path) {

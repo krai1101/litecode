@@ -1,4 +1,5 @@
 #include "ui/extensions/NativeViewService.h"
+#include "ui/EditorArea.h"
 #include "ui/SidebarService.h"
 #include "ui/ThemedIcon.h"
 #include "ui/extensions/NativeViewWidget.h"
@@ -10,13 +11,14 @@
 #include <QMenu>
 #include <QSet>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace litecode::ui {
 NativeViewService::NativeViewService(extensions::WorkbenchNativeViews& views, QMainWindow& window,
                                      QToolBar* activityBar, QObject* parent, QMenu* viewMenu,
-                                     SidebarService* sidebars)
+                                     SidebarService* sidebars, EditorArea* editor)
     : QObject(parent), views_(views), window_(window),
-      sidebars_(sidebars ? sidebars : new SidebarService(window, activityBar)),
+      sidebars_(sidebars ? sidebars : new SidebarService(window, activityBar)), editor_(editor),
       viewMenu_(viewMenu) {
     connect(&views_, &QObject::destroyed, this, &NativeViewService::detach);
     connect(sidebars_, &SidebarService::containerVisibilityChanged, this,
@@ -56,9 +58,23 @@ NativeViewService::NativeViewService(extensions::WorkbenchNativeViews& views, QM
             });
     connect(&views_, &extensions::WorkbenchNativeViews::showRequested, this,
             [this](const QString& id, bool preserveFocus) {
-                if (sidebars_)
+                if (memberships_.contains(id) && sidebars_)
                     sidebars_->open(memberships_.value(id), !preserveFocus);
+                else
+                    openEditorPreview(id, !preserveFocus);
             });
+    if (editor_) {
+        connect(editor_, &EditorArea::currentFileChanged, this,
+                &NativeViewService::refreshEditorPreview);
+        connect(editor_, &EditorArea::documentPreviewRequested, this, [this] {
+            if (!editorPreviewId_.isEmpty()) {
+                closeEditorPreview();
+                refreshEditorPreview();
+            } else {
+                openEditorPreview(editorPreviewCandidate_, true);
+            }
+        });
+    }
     synchronize();
 }
 NativeViewService::~NativeViewService() { detach(); }
@@ -69,13 +85,70 @@ void NativeViewService::setCodeFont(const QFont& font) {
             widget->setCodeFont(font);
 }
 void NativeViewService::openView(const QString& id) {
-    if (attached_ && sidebars_)
-        sidebars_->open(memberships_.value(id), true);
+    if (attached_)
+        views_.reveal(id);
+}
+void NativeViewService::refreshEditorPreview() {
+    if (!attached_ || !editor_)
+        return;
+    editorPreviewCandidate_.clear();
+    QString title;
+    const auto language = editor_->currentLanguageId();
+    for (const auto& contribution : views_.contributions()) {
+        if (contribution.location == "editor" && contribution.language == language) {
+            editorPreviewCandidate_ = contribution.id;
+            title = contribution.title;
+            break;
+        }
+    }
+    if (!editorPreviewId_.isEmpty() &&
+        (editorPreviewId_ != editorPreviewCandidate_ || !editor_->documentPreviewIsCurrent()))
+        closeEditorPreview();
+    editor_->setDocumentPreviewAction(title, !editorPreviewId_.isEmpty());
+}
+void NativeViewService::openEditorPreview(const QString& id, bool focus) {
+    refreshEditorPreview();
+    if (!editor_ || id.isEmpty() || id != editorPreviewCandidate_)
+        return;
+    if (!widgets_.value(id) || !editor_->showDocumentPreview(widgets_.value(id), focus))
+        return;
+    if (editorPreviewId_ != id) {
+        editorPreviewId_ = id;
+        views_.setVisible(id, true);
+    }
+    refreshEditorPreview();
+}
+void NativeViewService::closeEditorPreview() {
+    if (editor_)
+        editor_->closeDocumentPreview();
+    if (!editorPreviewId_.isEmpty())
+        views_.setVisible(std::exchange(editorPreviewId_, {}), false);
+}
+NativeViewWidget* NativeViewService::createView(const QString& id, QWidget* parent,
+                                                bool editorDocument) {
+    auto* widget = new NativeViewWidget(parent, editorDocument);
+    if (codeFont_)
+        widget->setCodeFont(*codeFont_);
+    widget->setObjectName("extensionView:" + id);
+    widgets_.insert(id, widget);
+    connect(widget, &NativeViewWidget::input, this,
+            [this, id](quint64 revision, const extensions::NativeViewEvent& event) {
+                if (attached_)
+                    views_.input(id, revision, event);
+            });
+    return widget;
 }
 void NativeViewService::detach() {
     if (!attached_)
         return;
     attached_ = false;
+    if (editor_) {
+        editor_->closeDocumentPreview();
+        editor_->setDocumentPreviewAction({}, false);
+    }
+    for (const auto& id : widgets_.keys())
+        if (!memberships_.contains(id) && widgets_.value(id))
+            widgets_.value(id)->deleteLater();
     for (auto it = containers_.cbegin(); it != containers_.cend(); ++it) {
         if (sidebars_)
             sidebars_->removeContainer(it.key());
@@ -101,8 +174,13 @@ void NativeViewService::synchronize() {
         ++counts[c.owner + '/' + c.container];
     QSet<QString> retainedViews, retainedContainers;
     for (const auto& c : contributions) {
-        const auto containerId = c.owner + '/' + c.container;
         retainedViews.insert(c.id);
+        if (c.location == "editor") {
+            if (editor_ && !widgets_.value(c.id))
+                createView(c.id, editor_, true)->hide();
+            continue;
+        }
+        const auto containerId = c.owner + '/' + c.container;
         retainedContainers.insert(containerId);
         if (!containers_.contains(containerId)) {
             auto* body = new QWidget;
@@ -136,19 +214,9 @@ void NativeViewService::synchronize() {
             label->setTextFormat(Qt::PlainText);
             label->setMargin(8);
             label->setVisible(counts.value(containerId) > 1 || c.title != c.containerTitle);
-            auto* widget = new NativeViewWidget(container.body);
-            if (codeFont_)
-                widget->setCodeFont(*codeFont_);
-            widget->setObjectName("extensionView:" + c.id);
             container.layout->addWidget(label);
-            container.layout->addWidget(widget, 1);
-            widgets_.insert(c.id, widget);
+            container.layout->addWidget(createView(c.id, container.body), 1);
             memberships_.insert(c.id, containerId);
-            connect(widget, &NativeViewWidget::input, this,
-                    [this, id = c.id](quint64 revision, const extensions::NativeViewEvent& event) {
-                        if (attached_)
-                            views_.input(id, revision, event);
-                    });
             if (sidebars_->containerVisible(containerId))
                 views_.setVisible(c.id, true);
         }
@@ -177,5 +245,6 @@ void NativeViewService::synchronize() {
                 container.body->deleteLater();
             }
         }
+    refreshEditorPreview();
 }
 } // namespace litecode::ui

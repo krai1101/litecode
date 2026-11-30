@@ -4,6 +4,7 @@
 #include "ui/components/PanelHeader.h"
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/explorer/ExplorerFileSystemModel.h"
+#include "ui/extensions/NativeViewService.h"
 #include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
@@ -13,6 +14,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QScrollBar>
+#include <QStyleOptionSlider>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -25,6 +27,53 @@ class WorkbenchTabsTests final : public QObject {
     Q_OBJECT
   private slots:
     void initTestCase() { litecode::ui::Theme::apply(*qApp, false); }
+    void documentPreviewSwitchesTheCurrentEditorInPlace() {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto createFile = [&](const QString& name) {
+            QFile file(folder.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write("# A heading\n") < 0)
+                return QString{};
+            return file.fileName();
+        };
+        const auto markdown = createFile("sample.md");
+        const auto plain = createFile("sample.txt");
+        QVERIFY(!markdown.isEmpty() && !plain.isEmpty());
+        QMainWindow window;
+        auto* editor = new litecode::ui::EditorArea(&window);
+        window.setCentralWidget(editor);
+        litecode::extensions::WorkbenchNativeViews views;
+        litecode::ui::NativeViewService service(views, window, nullptr, nullptr, nullptr, nullptr,
+                                                editor);
+        views.setContributions({{"preview.fixture",
+                                 "Markdown",
+                                 "views",
+                                 "Markdown",
+                                 "editor",
+                                 {},
+                                 "preview.fixture",
+                                 folder.path(),
+                                 "markdown"}});
+        window.resize(620, 410);
+        window.show();
+        QVERIFY(editor->openFile(markdown));
+        QTRY_VERIFY(editor->findChild<QToolButton*>("editorDocumentPreview"));
+        auto* toggle = editor->findChild<QToolButton*>("editorDocumentPreview");
+        QTRY_VERIFY(toggle->isVisible() && toggle->isEnabled());
+        QCOMPARE(toggle->parentWidget()->objectName(), QStringLiteral("editorBreadcrumb"));
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QVERIFY(editor->documentPreviewIsCurrent());
+        QCOMPARE(editor->openFiles(), QStringList{markdown});
+        const auto snapshot = editor->currentFormatSnapshot();
+        QVERIFY(snapshot && snapshot->text == "# A heading\n");
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QVERIFY(!editor->documentPreviewIsCurrent());
+        QVERIFY(views.reveal("preview.fixture"));
+        QVERIFY(editor->documentPreviewIsCurrent());
+        QVERIFY(editor->openFile(plain));
+        QTRY_VERIFY(!toggle->isVisible());
+        QVERIFY(!editor->documentPreviewIsCurrent());
+    }
     void inputFrameKeepsOneDevicePixelBorder() {
         InputFrame frame;
         frame.resize(162, 28);
@@ -229,8 +278,30 @@ class WorkbenchTabsTests final : public QObject {
         }
         tabs.show();
         tabs.setCurrentIndex(9);
+        const auto* header = tabs.findChild<QWidget*>("tabStripHeader");
+        QVERIFY(header);
         QTRY_VERIFY(tabs.horizontalScrollBar()->maximum() > 0);
-        QTRY_VERIFY(tabs.horizontalScrollBar()->value() > 0);
+        auto* scrollbar = tabs.horizontalScrollBar();
+        QTRY_VERIFY(scrollbar->isVisible());
+        QTRY_VERIFY(scrollbar->value() > 0);
+        scrollbar->setValue(scrollbar->maximum());
+        QStyleOptionSlider option;
+        option.initFrom(scrollbar);
+        option.orientation = Qt::Horizontal;
+        option.minimum = scrollbar->minimum();
+        option.maximum = scrollbar->maximum();
+        option.pageStep = scrollbar->pageStep();
+        option.sliderPosition = scrollbar->sliderPosition();
+        const auto thumb = scrollbar->style()->subControlRect(
+            QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarSlider, scrollbar);
+        const auto painted = scrollbar->grab().toImage();
+        const auto center = (QPointF(thumb.center()) * painted.devicePixelRatio()).toPoint();
+        QCOMPARE(scrollbar->height(), 4);
+        QVERIFY(thumb.isValid());
+        QVERIFY(painted.pixelColor(center).alpha() > 0);
+        QVERIFY(painted.pixelColor(center) != painted.pixelColor(0, center.y()));
+        QCOMPARE(header->height(), tabs.tabBar()->height());
+        QCOMPARE(scrollbar->mapTo(header, QPoint(0, scrollbar->height())).y(), header->height());
         tabs.horizontalScrollBar()->setValue(20);
         QWheelEvent wheel(QPointF(100, 10), tabs.tabBar()->mapToGlobal(QPoint(100, 10)),
                           QPoint(-30, 0), {}, Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate,
@@ -247,6 +318,10 @@ class WorkbenchTabsTests final : public QObject {
         QVERIFY(tabs.currentWidget());
         if (!qEnvironmentVariable("LITECODE_FILE_TABS_CAPTURE").isEmpty())
             QVERIFY(tabs.grab().save(qEnvironmentVariable("LITECODE_FILE_TABS_CAPTURE")));
+        tabs.resize(tabs.tabBar()->width() + 20, tabs.height());
+        QTRY_COMPARE(tabs.horizontalScrollBar()->maximum(), 0);
+        QTRY_VERIFY(!scrollbar->isVisible());
+        QTRY_COMPARE(header->height(), tabs.tabBar()->height());
     }
     void fixedPanelsUseAMenuAndKeepTheirToolsVisible() {
         WorkbenchTabs tabs(TabOverflow::Menu);

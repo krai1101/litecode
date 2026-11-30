@@ -1,6 +1,7 @@
 {
   "id": "litecode.java-debugger",
   "displayName": "Java Debugger",
+  "publisher": "LiteCode",
   "description": "Debug Java projects with Eclipse JDT LS and Microsoft's Java adapter.",
   "version": "1.0.0",
   "apiVersion": 25,

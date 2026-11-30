@@ -49,6 +49,8 @@ class ChatSession final : public QObject {
     void refreshObservedThread();
     bool hasRunningTurn() const;
     void refreshAccount();
+    void resetUsage();
+    bool resettingUsage() const { return resetUsagePending_; }
     void signIn();
     void signInWithApiKey(QString key);
     void signInWithDeviceCode();
@@ -114,6 +116,7 @@ class ChatSession final : public QObject {
     void persistThread();
     void startLogin(QJsonObject params);
     void authNotification(const QString& method, const QJsonObject& params);
+    void refreshRateLimits();
     AppServer server_;
     QString workspace_, threadWorkspace_, threadId_, title_, activeTurn_, loginId_;
     QString storageDirectory_;
@@ -129,6 +132,9 @@ class ChatSession final : public QObject {
     quint64 catalogGeneration_{0};
     quint64 historyGeneration_{0};
     quint64 authGeneration_{}, accountGeneration_{};
+    quint64 rateLimitsGeneration_{};
+    QString resetUsageKey_;
+    bool resetUsagePending_{};
     bool accountKnown_{}, requiresAuth_{true}, loginPending_{}, logoutPending_{};
     QString deviceCode_;
     QTimer observationTimer_;

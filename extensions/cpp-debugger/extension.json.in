@@ -1,0 +1,37 @@
+{
+  "id": "litecode.cpp-debugger",
+  "displayName": "C/C++ Debugger",
+  "publisher": "LiteCode",
+  "description": "Debug compiled C and C++ programs with LLVM lldb-dap.",
+  "icon": "cpp-debugger.svg",
+  "version": "1.0.0",
+  "apiVersion": 25,
+  "qtVersion": "@Qt6Core_VERSION@",
+  "architecture": "@CPP_DEBUGGER_ARCH@",
+  "activationEvents": ["onDebug"],
+  "contributes": {
+    "breakpoints": [{"language": "c"}, {"language": "cpp"}],
+    "debuggers": [{
+      "type": "lldb-dap",
+      "label": "C/C++ (LLDB)",
+      "languages": ["c", "cpp"],
+      "initialConfigurations": [{
+        "name": "Launch C/C++ Program",
+        "type": "lldb-dap",
+        "request": "launch"
+      }],
+      "configurationAttributes": {
+        "launch": {
+          "required": ["name", "type", "request"],
+          "properties": {
+            "program": {"type": "string"},
+            "cwd": {"type": "string"},
+            "args": {"type": "array", "items": {"type": "string"}},
+            "stopOnEntry": {"type": "boolean"},
+            "debuggerPath": {"type": "string"}
+          }
+        }
+      }
+    }]
+  }
+}

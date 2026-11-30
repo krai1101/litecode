@@ -20,6 +20,7 @@
 #include "ui/components/EditorBreadcrumb.h"
 #include "ui/components/EditorFindReplaceController.h"
 #include "ui/components/FindTextInput.h"
+#include "ui/components/IconLabelButton.h"
 #include "ui/explorer/ExplorerFileSystemModel.h"
 
 #include "ui/components/WorkbenchTabs.h"
@@ -46,6 +47,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSet>
 #include <QSignalBlocker>
@@ -272,6 +274,7 @@ struct EditorArea::Page {
     QWidget* container{};
     QWidget* breadcrumb{};
     QHBoxLayout* breadcrumbLayout{};
+    QToolButton* previewButton{};
     editor::ScintillaEditor* editor{};
     QLabel* loadingLabel{};
     QLabel* dirtyIndicator{};
@@ -506,6 +509,65 @@ EditorArea::EditorArea(QWidget* parent) : QWidget(parent) {
 }
 
 EditorArea::~EditorArea() = default;
+void EditorArea::setDocumentPreviewAction(const QString& title, bool showing) {
+    documentPreviewTitle_ = title;
+    auto* page = pageAt(tabs_->currentIndex());
+    if (!page || !page->breadcrumb)
+        return;
+    if (!page->previewButton && !title.isEmpty()) {
+        auto* button = new components::IconLabelButton(page->breadcrumb);
+        button->setObjectName("editorDocumentPreview");
+        button->setIconLabel("$(open-preview)");
+        button->setFixedSize(28, 24);
+        button->setCheckable(true);
+        page->breadcrumb->layout()->addWidget(button);
+        connect(button, &QToolButton::clicked, this, &EditorArea::documentPreviewRequested);
+        page->previewButton = button;
+    }
+    if (!page->previewButton)
+        return;
+    page->previewButton->setVisible(!title.isEmpty());
+    page->previewButton->setChecked(showing);
+    const auto label = showing ? tr("Show Source") : tr("Show %1 Preview").arg(title);
+    page->previewButton->setToolTip(label);
+    page->previewButton->setAccessibleName(label);
+}
+
+bool EditorArea::documentPreviewIsCurrent() const {
+    const auto* page = pageAt(tabs_->currentIndex());
+    return documentPreview_ && page && page->editor == documentPreviewSource_;
+}
+
+bool EditorArea::showDocumentPreview(QWidget* preview, bool focus) {
+    auto* page = pageAt(tabs_->currentIndex());
+    if (!preview || !page || !page->editor)
+        return false;
+    if (documentPreview_ != preview || !documentPreviewIsCurrent()) {
+        closeDocumentPreview();
+        if (findBar_->isVisible())
+            closeFindReplace();
+        documentPreviewSource_ = page->editor;
+        documentPreview_ = preview;
+        page->editor->hide();
+        static_cast<QVBoxLayout*>(page->container->layout())->addWidget(preview, 1);
+        preview->show();
+    }
+    if (focus)
+        preview->setFocus(Qt::OtherFocusReason);
+    return true;
+}
+
+void EditorArea::closeDocumentPreview() {
+    if (documentPreview_) {
+        documentPreview_->hide();
+        documentPreview_->setParent(this);
+    }
+    if (documentPreviewSource_)
+        documentPreviewSource_->show();
+    documentPreview_.clear();
+    documentPreviewSource_.clear();
+}
+
 void EditorArea::openAuxiliaryTab(const QString& key, const QString& title, QWidget* content,
                                   bool replaceExisting, const QString& iconResource) {
     for (int i = 0; i < tabs_->count(); ++i)
@@ -840,9 +902,13 @@ void EditorArea::initializeEditor(Page& page, const QByteArray& contents) {
     }
     page.breadcrumb = new QWidget(page.container);
     page.breadcrumb->setObjectName(QStringLiteral("editorBreadcrumb"));
-    page.breadcrumbLayout = new QHBoxLayout(page.breadcrumb);
-    page.breadcrumbLayout->setContentsMargins(12, 0, 12, 0);
+    auto* breadcrumbRow = new QHBoxLayout(page.breadcrumb);
+    breadcrumbRow->setContentsMargins(12, 0, 6, 0);
+    breadcrumbRow->setSpacing(0);
+    page.breadcrumbLayout = new QHBoxLayout;
+    page.breadcrumbLayout->setContentsMargins(0, 0, 6, 0);
     page.breadcrumbLayout->setSpacing(4);
+    breadcrumbRow->addLayout(page.breadcrumbLayout, 1);
     page.editor = new editor::ScintillaEditor(page.container);
     // Unlike side panels, editor scrollbars stay visible whenever the document needs them.
     TransientScrollBars::installIn(page.editor, true);
@@ -963,6 +1029,8 @@ void EditorArea::initializeEditor(Page& page, const QByteArray& contents) {
                 if (current && current == pageAt(tabs_->currentIndex()))
                     emit cursorPositionChanged(line, column);
             });
+    if (&page == pageAt(tabs_->currentIndex()))
+        setDocumentPreviewAction(documentPreviewTitle_, false);
 }
 
 bool EditorArea::saveCurrentAs(const QString& filePath, QString* errorMessage) {
@@ -1091,6 +1159,32 @@ void EditorArea::rebindPaths(const QString& previousPath, const QString& path) {
         return;
     emit currentFileChanged(currentFile());
     emit openFilesChanged();
+}
+
+void EditorArea::withFileWatchesPaused(const QStringList& sources,
+                                       const std::function<void()>& operation) {
+#ifdef Q_OS_WIN
+    // A watch on a descendant directory can prevent Windows from moving its ancestor.
+    QStringList watched = watcher_->files() + watcher_->directories();
+    watched.removeIf([&sources](const QString& path) {
+        const auto candidate = QDir::cleanPath(path);
+        return std::none_of(sources.cbegin(), sources.cend(), [&](const QString& source) {
+            const auto root = QDir::cleanPath(source);
+            return candidate.compare(root, Qt::CaseInsensitive) == 0 ||
+                   candidate.startsWith(root + QLatin1Char('/'), Qt::CaseInsensitive);
+        });
+    });
+    if (!watched.isEmpty())
+        watcher_->removePaths(watched);
+    const auto restore = qScopeGuard([this, &watched] {
+        watched.removeIf([](const QString& path) { return !QFileInfo::exists(path); });
+        if (!watched.isEmpty())
+            watcher_->addPaths(watched);
+    });
+#else
+    Q_UNUSED(sources);
+#endif
+    operation();
 }
 
 bool EditorArea::saveDocument(core::DocumentId documentId, QString* errorMessage, bool force) {

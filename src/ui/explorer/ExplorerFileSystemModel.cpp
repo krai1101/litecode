@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QBrush>
 #include <QDir>
+#include <QScopeGuard>
 #include <QSet>
 
 #include <utility>
@@ -245,6 +246,51 @@ void ExplorerFileSystemModel::setReadOnly(bool readOnly) { files_->setReadOnly(r
 
 QModelIndex ExplorerFileSystemModel::setRootPath(const QString& path) {
     return mapFromSource(files_->setRootPath(path));
+}
+
+void ExplorerFileSystemModel::withDirectoryWatchesPaused(const QStringList& sources,
+                                                         const std::function<void()>& operation) {
+#ifdef Q_OS_WIN
+    QSet<QString> watched;
+    QModelIndexList pending;
+    const auto root = files_->rootPath();
+    const auto rootIndex = files_->index(root);
+    for (const auto& path : sources) {
+        const auto index = files_->index(path);
+        if (index.isValid() && index != rootIndex)
+            pending.append(index);
+    }
+    while (!pending.isEmpty()) {
+        const auto index = pending.takeLast();
+        if (!files_->isDir(index) || files_->canFetchMore(index))
+            continue;
+        const auto path = files_->filePath(index);
+        if (watched.contains(path))
+            continue;
+        watched.insert(path);
+        for (int row = 0; row < files_->rowCount(index); ++row)
+            pending.append(files_->index(row, 0, index));
+    }
+    if (!watched.isEmpty()) {
+        // Leaving a source-model root releases its directory watch and marks
+        // it fetchable. The proxy root and the tree's expanded indexes stay put.
+        for (const auto& path : watched)
+            files_->setRootPath(path);
+        files_->setRootPath(root);
+    }
+    const auto restore = qScopeGuard([this, &watched] {
+        for (const auto& path : watched) {
+            if (!QFileInfo(path).isDir())
+                continue;
+            const auto index = files_->index(path);
+            if (index.isValid() && files_->canFetchMore(index))
+                files_->fetchMore(index);
+        }
+    });
+#else
+    Q_UNUSED(sources);
+#endif
+    operation();
 }
 
 QModelIndex ExplorerFileSystemModel::index(const QString& path, int column) const {

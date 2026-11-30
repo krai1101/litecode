@@ -30,7 +30,7 @@ PopupSurface::PopupSurface(QWidget* parent, qreal shadowStrength) : QFrame(paren
 QVBoxLayout* PopupSurface::contentLayout() const { return contentLayout_; }
 
 QRect PopupSurface::anchoredGeometry(const QWidget& anchor, QSize desired, bool withinWindow,
-                                     bool preferAbove, Qt::AlignmentFlag horizontal) {
+                                     bool preferAbove, Qt::Alignment alignment) {
     auto* screen = anchor.screen();
     if (!screen)
         return {};
@@ -50,12 +50,19 @@ QRect PopupSurface::anchoredGeometry(const QWidget& anchor, QSize desired, bool 
     const auto above = anchor.mapToGlobal(QPoint(0, -1));
     const int belowSpace = qMax(0, available.bottom() - below.y() + 1);
     const int aboveSpace = qMax(0, above.y() - available.top() + 1);
-    const bool upwards = preferAbove ? aboveSpace >= qMin(desired.height(), belowSpace)
-                                     : belowSpace < desired.height() && aboveSpace > belowSpace;
+    const bool aboveOnly = alignment.testFlag(Qt::AlignTop);
+    if (aboveOnly && aboveSpace == 0)
+        return {};
+    const bool fitsAbove = preferAbove ? aboveSpace >= qMin(desired.height(), belowSpace)
+                                       : belowSpace < desired.height() && aboveSpace > belowSpace;
+    const bool upwards = aboveOnly || fitsAbove;
     const int width = qBound(1, desired.width(), available.width());
     const int height = qBound(1, desired.height(), qMax(1, upwards ? aboveSpace : belowSpace));
-    const int anchorX =
-        horizontal == Qt::AlignRight ? below.x() + anchor.width() - width : below.x();
+    int anchorX = below.x();
+    if (alignment.testFlag(Qt::AlignRight))
+        anchorX += anchor.width() - width;
+    else if (alignment.testFlag(Qt::AlignHCenter))
+        anchorX += (anchor.width() - width) / 2;
     const int x = qBound(available.left(), anchorX, available.right() - width + 1);
     const int y = qBound(available.top(), upwards ? above.y() - height : below.y(),
                          available.bottom() - height + 1);

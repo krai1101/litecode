@@ -12,7 +12,7 @@ namespace litecode::ui {
 class NativeViewWidget final : public QWidget {
     Q_OBJECT
   public:
-    explicit NativeViewWidget(QWidget* parent = nullptr);
+    explicit NativeViewWidget(QWidget* parent = nullptr, bool editorDocument = false);
     void setContent(const extensions::NativeControl& root, quint64 revision);
     void setText(const QString& id, const QString& text);
     void setControlEnabled(const QString& id, bool enabled);
@@ -43,5 +43,6 @@ class NativeViewWidget final : public QWidget {
     NativeViewReconciler reconciler_;
     quint64 revision_{};
     bool building_{};
+    bool editorDocument_{};
 };
 } // namespace litecode::ui

@@ -2,6 +2,7 @@
 #include "CodexViewControls.h"
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QLocale>
 namespace litecode::codex {
 using namespace extensions;
 using namespace view;
@@ -122,6 +123,7 @@ NativeControl codexComposerLayout(const CodexViewState& s) {
                 if (id == defaultEffort)
                     effort.value = effort.items.size();
                 effort.items.append(effortLabel(id));
+                effort.itemIconPaths.append("icons/brain.svg");
             }
         }
     }
@@ -181,14 +183,11 @@ NativeControl codexComposerLayout(const CodexViewState& s) {
     usage.visible = !s.home && s.contextLimit > 0;
     const int percent =
         s.contextLimit > 0 ? qBound(0, qRound(100.0 * s.contextUsed / s.contextLimit), 100) : 0;
-    const auto tokens = [](qint64 count) {
-        return count >= 1000 ? QString::number(count / 1000) + "k" : QString::number(count);
-    };
     usage.value = percent;
     usage.text = QString("Context window:\n%1% used (%2% left)\n%3 / %4 tokens used")
                      .arg(percent)
                      .arg(100 - percent)
-                     .arg(tokens(s.contextUsed), tokens(s.contextLimit));
+                     .arg(QLocale().toString(s.contextUsed), QLocale().toString(s.contextLimit));
     usage.toolTip = usage.text;
     controls.children = {attach, permissions, spacer("codex.composerSpacer"), usage, picker,
                          send,   stop};

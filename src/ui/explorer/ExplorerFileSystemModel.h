@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QPersistentModelIndex>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -46,6 +47,8 @@ class ExplorerFileSystemModel final : public QAbstractProxyModel {
     void setFilter(QDir::Filters filters);
     void setReadOnly(bool readOnly);
     QModelIndex setRootPath(const QString& path);
+    void withDirectoryWatchesPaused(const QStringList& sources,
+                                    const std::function<void()>& operation);
     [[nodiscard]] QModelIndex index(const QString& path, int column = 0) const;
     [[nodiscard]] QString filePath(const QModelIndex& index) const;
     [[nodiscard]] QFileInfo fileInfo(const QModelIndex& index) const;
