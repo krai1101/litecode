@@ -59,7 +59,7 @@ class WorkbenchTabsTests final : public QObject {
         QVERIFY(editor->openFile(markdown));
         QTRY_VERIFY(editor->findChild<QToolButton*>("editorDocumentPreview"));
         auto* toggle = editor->findChild<QToolButton*>("editorDocumentPreview");
-        QVERIFY(toggle->isVisible() && toggle->isEnabled());
+        QTRY_VERIFY(toggle->isVisible() && toggle->isEnabled());
         QCOMPARE(toggle->parentWidget()->objectName(), QStringLiteral("editorBreadcrumb"));
         QTest::mouseClick(toggle, Qt::LeftButton);
         QVERIFY(editor->documentPreviewIsCurrent());
@@ -71,8 +71,8 @@ class WorkbenchTabsTests final : public QObject {
         QVERIFY(views.reveal("preview.fixture"));
         QVERIFY(editor->documentPreviewIsCurrent());
         QVERIFY(editor->openFile(plain));
+        QTRY_VERIFY(!toggle->isVisible());
         QVERIFY(!editor->documentPreviewIsCurrent());
-        QVERIFY(!toggle->isVisible());
     }
     void inputFrameKeepsOneDevicePixelBorder() {
         InputFrame frame;
