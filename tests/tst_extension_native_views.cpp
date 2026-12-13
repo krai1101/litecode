@@ -1658,12 +1658,15 @@ class NativeViewTests final : public QObject {
         QTRY_VERIFY(transcript->verticalScrollBar()->maximum() > 0);
         QTest::qWait(80); // Let the initial deferred wrapping/restore finish first.
         transcript->restorePosition(0, false);
+        const int initialMaximum = transcript->verticalScrollBar()->maximum();
         const QPointer<QWidget> anchor = view.findChild<QWidget*>("message.8");
         const int offset = anchor->mapTo(transcript->viewport(), QPoint{}).y();
         for (int i = 7; i >= 0; --i)
             body.children.prepend(message(i));
         root.children = {body};
         view.setContent(root, 2);
+        // The retained row can still report its old geometry until the new rows are laid out.
+        QTRY_VERIFY(transcript->verticalScrollBar()->maximum() > initialMaximum);
         QTRY_VERIFY(anchor &&
                     qAbs(anchor->mapTo(transcript->viewport(), QPoint{}).y() - offset) <= 2);
         QTest::qWait(80);
