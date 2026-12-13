@@ -35,6 +35,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -98,6 +99,7 @@ struct TerminalPanel::Session final {
     core::OperationId id;
     QString profileId;
     QString displayName;
+    QString workspace;
     QString workingDirectory;
     QString foregroundProcessName;
     TerminalView* view{};
@@ -108,9 +110,8 @@ struct TerminalPanel::Session final {
 };
 
 TerminalPanel::TerminalPanel(QWidget* parent, BackendFactory backendFactory)
-    : QWidget(parent), workingDirectory_(QDir::homePath()),
-      sessionService_(
-          std::make_unique<terminal::TerminalSessionService>(nullptr, std::move(backendFactory))) {
+    : QWidget(parent), sessionService_(std::make_unique<terminal::TerminalSessionService>(
+                           nullptr, std::move(backendFactory))) {
     setObjectName(QStringLiteral("terminalPanel"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -162,6 +163,8 @@ TerminalPanel::TerminalPanel(QWidget* parent, BackendFactory backendFactory)
     bodyLayout->setSpacing(0);
     outputs_ = new QStackedWidget(terminalBody);
     outputs_->setObjectName(QStringLiteral("terminalSessions"));
+    emptyOutput_ = new QWidget(outputs_);
+    outputs_->addWidget(emptyOutput_);
     bodyLayout->addWidget(outputs_, 1);
     sessionList_ = new components::List(terminalBody);
     sessionList_->setObjectName(QStringLiteral("terminalSessionList"));
@@ -183,13 +186,14 @@ TerminalPanel::TerminalPanel(QWidget* parent, BackendFactory backendFactory)
             const QModelIndex index = sessionList_->indexAt(pos);
             if (!index.isValid())
                 return;
+            const auto id = sessionIdAtRow(index.row());
             components::Menu menu(sessionList_);
             QAction* kill = menu.addAction(themedIcon(QStringLiteral(":/icons/clear.svg"),
                                                       qApp->property("litecodeDarkTheme").toBool()),
                                            tr("Kill Terminal"));
             if (PopupPositioner::execMenuAt(menu, sessionList_->viewport()->mapToGlobal(pos),
                                             window()) == kill) {
-                removeSession(index.row());
+                stopProcess(id);
             }
         });
     sessionList_->setFixedWidth(220);
@@ -237,12 +241,14 @@ TerminalPanel::TerminalPanel(QWidget* parent, BackendFactory backendFactory)
         if (Session* session = activeSession())
             resizeBackend(*session);
     });
-    connect(sessionList_, &QListWidget::currentRowChanged, this,
-            [this](int row) { activateSession(row); });
+    connect(sessionList_, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (auto* session = findSession(sessionIdAtRow(row)))
+            activateSession(*session);
+    });
     connect(newSession, &QToolButton::clicked, this, &TerminalPanel::start);
     connect(deleteSession_, &QToolButton::clicked, this, [this] {
-        if (activeSessionIndex_ >= 0)
-            removeSession(activeSessionIndex_);
+        if (const auto* session = activeSession())
+            stopProcess(session->id);
     });
     connect(maximize, &QToolButton::clicked, this, &TerminalPanel::toggleMaximizeRequested);
     connect(closePanel, &QToolButton::clicked, this, &TerminalPanel::closePanelRequested);
@@ -265,7 +271,8 @@ TerminalPanel::TerminalPanel(QWidget* parent, BackendFactory backendFactory)
             this, [this](core::OperationId id, const QString& processName) {
                 if (Session* session = findSession(id)) {
                     session->foregroundProcessName = processName;
-                    rebuildSessionList();
+                    if (session->workspace == workspaceDirectory_)
+                        rebuildSessionList();
                 }
             });
     connect(sessionService_.get(), &terminal::TerminalSessionService::sessionError, this,
@@ -309,10 +316,22 @@ void TerminalPanel::setEmbeddedPanel(bool embedded) {
 
 void TerminalPanel::setWorkingDirectory(const QString& path) {
     const QFileInfo directory(path);
-    if (directory.exists() && directory.isDir()) {
-        workingDirectory_ = directory.canonicalFilePath().isEmpty() ? directory.absoluteFilePath()
-                                                                    : directory.canonicalFilePath();
+    if (!directory.isDir())
+        return;
+    const auto canonical = directory.canonicalFilePath();
+    const auto resolved = canonical.isEmpty() ? directory.absoluteFilePath() : canonical;
+    if (workspaceDirectory_ == resolved)
+        return;
+    workspaceDirectory_ = resolved;
+    if (auto* session = activeSession()) {
+        activateSession(*session);
+    } else if (isVisible()) {
+        start();
+        return;
+    } else {
+        outputs_->setCurrentWidget(emptyOutput_);
     }
+    rebuildSessionList();
 }
 
 void TerminalPanel::openInDirectory(const QString& path) {
@@ -406,7 +425,7 @@ void TerminalPanel::start() {
                                                  : defaultProfileId_);
 }
 
-bool TerminalPanel::hasTerminals() const { return !sessions_.empty(); }
+bool TerminalPanel::hasTerminals() const { return activeSession() != nullptr; }
 
 void TerminalPanel::startWithProfile(const QString& profileId, const QString& workingDirectory) {
     const auto profile =
@@ -416,10 +435,13 @@ void TerminalPanel::startWithProfile(const QString& profileId, const QString& wo
                      });
     if (profile == sessionService_->profiles().cend())
         return;
-    const QString sessionWorkingDirectory =
-        workingDirectory.isEmpty() ? workingDirectory_ : workingDirectory;
+    const auto defaultDirectory =
+        workspaceDirectory_.isEmpty() ? QDir::homePath() : workspaceDirectory_;
+    const auto& sessionWorkingDirectory =
+        workingDirectory.isEmpty() ? defaultDirectory : workingDirectory;
     const core::OperationId id = sessionService_->createSession(profileId, sessionWorkingDirectory);
-    createSessionView(id, *profile, sessionWorkingDirectory);
+    if (id.isValid())
+        createSessionView(id, *profile, sessionWorkingDirectory);
 }
 
 core::OperationId TerminalPanel::runProcess(const terminal::TerminalProfile& process,
@@ -472,6 +494,7 @@ core::OperationId TerminalPanel::runDebugCommand(const QString& title, const QSt
         std::find_if(sessions_.cbegin(), sessions_.cend(), [&](const auto& entry) {
             const auto& profile = entry->debugShell;
             return profile && !entry->debugTerminalLeased && !entry->debugTerminalChanged &&
+                   entry->workspace == workspaceDirectory_ &&
                    profile->displayName == shell.displayName &&
                    profile->executable == shell.executable &&
                    profile->arguments == shell.arguments &&
@@ -503,7 +526,8 @@ core::OperationId TerminalPanel::runDebugCommand(const QString& title, const QSt
             sessionService_->requestRemove(previous);
             resizeBackend(session);
         }
-        activateSession(static_cast<int>(std::distance(sessions_.cbegin(), reusable)));
+        activateSession(session);
+        rebuildSessionList();
     }
     auto* launch = new DebugTerminalLaunch(
         sessionService_.get(), id, line, reuseShell,
@@ -539,6 +563,7 @@ void TerminalPanel::createSessionView(core::OperationId id,
     session->id = id;
     session->profileId = profile.id;
     session->displayName = profile.displayName;
+    session->workspace = workspaceDirectory_;
     session->workingDirectory = sessionWorkingDirectory;
     session->view = new TerminalView(outputs_);
     session->view->setTerminalFont(terminalFont_);
@@ -558,8 +583,11 @@ void TerminalPanel::createSessionView(core::OperationId id,
         if (const auto* active = activeSession(); active && active->view == view)
             scheduleTerminalResize();
     });
-    connect(session->view, &TerminalView::terminalTitleChanged, this,
-            [this](const QString&) { rebuildSessionList(); });
+    connect(session->view, &TerminalView::terminalTitleChanged, this, [this, view](const QString&) {
+        if (const auto* source = findSession(view);
+            source && source->workspace == workspaceDirectory_)
+            rebuildSessionList();
+    });
     connect(session->view, &TerminalView::searchResultChanged, this,
             [this, view = session->view](int current, int total) {
                 if (Session* active = activeSession(); active && active->view == view)
@@ -589,52 +617,54 @@ void TerminalPanel::createSessionView(core::OperationId id,
             });
     outputs_->addWidget(session->view);
     sessions_.push_back(std::move(session));
-    activateSession(static_cast<int>(sessions_.size()) - 1);
+    activateSession(*sessions_.back());
     // createSession defers process launch until the next event-loop turn. Give the backend
     // the visible view's dimensions now so startup output uses the correct wrapping width.
     resizeBackend(*sessions_.back());
     rebuildSessionList();
 }
 
-void TerminalPanel::removeSession(int index) {
-    if (index < 0 || index >= static_cast<int>(sessions_.size()))
-        return;
-    sessionService_->requestRemove(sessions_.at(static_cast<size_t>(index))->id);
-}
+void TerminalPanel::removeSession(int index) { stopProcess(sessionIdAtRow(index)); }
 
 void TerminalPanel::removeSessionView(core::OperationId id) {
     const auto found = std::find_if(sessions_.begin(), sessions_.end(),
                                     [id](const auto& session) { return session->id == id; });
     if (found == sessions_.end())
         return;
-    const int index = static_cast<int>(std::distance(sessions_.begin(), found));
-    const int previousActive = activeSessionIndex_;
+    const auto workspace = (*found)->workspace;
+    if (workspaceSelections_.value(workspace) == found->get()) {
+        const auto sameWorkspace = [&workspace](const auto& session) {
+            return session->workspace == workspace;
+        };
+        const auto next = std::find_if(std::next(found), sessions_.end(), sameWorkspace);
+        const auto before = std::make_reverse_iterator(found);
+        const auto previous = std::find_if(before, sessions_.rend(), sameWorkspace);
+        if (next != sessions_.end())
+            workspaceSelections_[workspace] = next->get();
+        else if (previous != sessions_.rend())
+            workspaceSelections_[workspace] = previous->get();
+        else
+            workspaceSelections_.remove(workspace);
+    }
+    const bool wasActive = outputs_->currentWidget() == (*found)->view;
     QWidget* view = (*found)->view;
+    if (wasActive)
+        outputs_->setCurrentWidget(emptyOutput_);
     outputs_->removeWidget(view);
     sessions_.erase(found);
     delete view;
-    if (sessions_.empty()) {
-        activeSessionIndex_ = -1;
-        rebuildSessionList();
-        emit closePanelRequested();
+    if (workspace != workspaceDirectory_)
         return;
-    } else {
-        const int next = index == previousActive
-                             ? std::min(index, static_cast<int>(sessions_.size()) - 1)
-                             : previousActive - (index < previousActive ? 1 : 0);
-        activateSession(next);
-    }
+    if (wasActive && activeSession())
+        activateSession(*activeSession());
     rebuildSessionList();
+    if (!activeSession())
+        emit closePanelRequested();
 }
 
-void TerminalPanel::activateSession(int index) {
-    if (index < 0 || index >= static_cast<int>(sessions_.size()))
-        return;
-    activeSessionIndex_ = index;
-    Session& session = *sessions_.at(static_cast<size_t>(index));
+void TerminalPanel::activateSession(Session& session) {
+    workspaceSelections_.insert(session.workspace, &session);
     outputs_->setCurrentWidget(session.view);
-    const QSignalBlocker blocker(sessionList_);
-    sessionList_->setCurrentRow(index);
     session.view->setFocus();
     if (findBar_->isVisible())
         updateFind();
@@ -645,6 +675,8 @@ void TerminalPanel::rebuildSessionList() {
     const QSignalBlocker blocker(sessionList_);
     sessionList_->clear();
     for (const auto& session : sessions_) {
+        if (session->workspace != workspaceDirectory_)
+            continue;
         const QString sequenceTitle = session->view->engine()->title().trimmed();
         const QString visibleName =
             session->profileId == QStringLiteral("debug-terminal") ? session->displayName
@@ -656,16 +688,21 @@ void TerminalPanel::rebuildSessionList() {
                                                     qApp->property("litecodeDarkTheme").toBool()),
                                          visibleName, sessionList_);
         item->setToolTip(sequenceTitle.isEmpty() ? session->displayName : sequenceTitle);
+        item->setData(Qt::UserRole, QVariant::fromValue(session->id));
+        if (session.get() == activeSession())
+            sessionList_->setCurrentItem(item);
     }
-    sessionList_->setCurrentRow(activeSessionIndex_);
-    sessionList_->setVisible(sessions_.size() > 1);
-    deleteSession_->setVisible(sessions_.size() == 1);
+    sessionList_->setVisible(sessionList_->count() > 1);
+    deleteSession_->setVisible(sessionList_->count() == 1);
 }
 
-TerminalPanel::Session* TerminalPanel::activeSession() {
-    if (activeSessionIndex_ < 0 || activeSessionIndex_ >= static_cast<int>(sessions_.size()))
-        return nullptr;
-    return sessions_.at(static_cast<size_t>(activeSessionIndex_)).get();
+TerminalPanel::Session* TerminalPanel::activeSession() const {
+    return workspaceSelections_.value(workspaceDirectory_);
+}
+
+core::OperationId TerminalPanel::sessionIdAtRow(int row) const {
+    const auto* item = sessionList_->item(row);
+    return item ? item->data(Qt::UserRole).value<core::OperationId>() : core::OperationId{};
 }
 
 TerminalPanel::Session* TerminalPanel::findSession(core::OperationId id) {
@@ -690,12 +727,13 @@ void TerminalPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     scheduleTerminalResize();
     QTimer::singleShot(0, this, [this] {
-        if (sessions_.empty()) {
-            start();
+        if (!isVisible())
             return;
-        }
-        if (Session* session = activeSession())
+        if (auto* session = activeSession()) {
             session->view->setFocus();
+        } else {
+            start();
+        }
     });
 }
 
