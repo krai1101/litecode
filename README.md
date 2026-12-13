@@ -48,7 +48,7 @@ The release workflow builds and checks packages for all three platforms before
 publishing. On Linux, the package uses X11 or XWayland and the system's XCB,
 graphics, and font libraries.
 
-In a release build with in-app updates, use **Help → Check for Updates**.
+Starting with LiteCode v0.2.2, use **Help → Check for Updates** in release builds.
 Choose **Update** to download and verify the next stable release, then use
 **Restart to Update** when it is ready. The update is staged in LiteCode's
 application data directory. On Linux, archive extraction uses `unzip` or
