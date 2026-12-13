@@ -317,11 +317,12 @@ void ExtensionsPanel::importExtension(const QString& source) {
     }));
 }
 void ExtensionsPanel::discover() {
-    manager_->discover();
     const auto packages =
         extensions::bundledExtensionDirectory(QCoreApplication::applicationDirPath());
-    if (packages.isEmpty())
+    if (packages.isEmpty()) {
+        manager_->discover();
         return;
+    }
     auto* watcher = new QFutureWatcher<QStringList>(this);
     connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher] {
         const auto errors = watcher->result();

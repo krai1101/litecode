@@ -19,6 +19,7 @@
 #include "ui/KeyboardShortcutsDialog.h"
 #include "ui/PopupPositioner.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/ReleaseUpdateController.h"
 #include "ui/RunDebugPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SidebarService.h"
@@ -760,6 +761,14 @@ void MainWindow::buildActions() {
     newTerminal->setObjectName(QStringLiteral("newTerminalAction"));
     terminalMenu->addAction(newTerminal);
     auto* helpMenu = new components::Menu(tr("Help"), workbenchMenuBar_);
+    auto* checkUpdate = addCommand({QStringLiteral("help.checkForUpdates"),
+                                    tr("Check for Updates…"),
+                                    tr("Help: Check for Updates"),
+                                    {},
+                                    CommandSurface::Menu | CommandSurface::Palette,
+                                    [this] { releaseUpdates_->runAction(); }});
+    releaseUpdates_ = new ReleaseUpdateController(*this, *checkUpdate);
+    helpMenu->addAction(checkUpdate);
     helpMenu->addAction(addCommand(
         {QStringLiteral("help.about"), tr("About LiteCode"), {}, {}, CommandSurface::Menu, [this] {
              ConfirmationDialog::showMessage(this, tr("About LiteCode"),
@@ -3803,6 +3812,10 @@ void MainWindow::toggleSearchResultFile(QListWidgetItem* header) {
     searchResults_->setUpdatesEnabled(true);
 }
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (releaseUpdates_->cancelExtractionForClose()) {
+        event->ignore();
+        return;
+    }
     closing_ = true;
     if (!editorSessionController_->closeAllForApplicationExit()) {
         closing_ = false;

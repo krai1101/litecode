@@ -1,3 +1,4 @@
+#include "core/ReleaseUpdate.h"
 #include "core/SettingsService.h"
 #include "extensions/UriWire.h"
 #include "ui/GitCredentialBroker.h"
@@ -13,11 +14,14 @@
 #endif
 
 #include <QApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFont>
 #include <QIcon>
 #include <QLoggingCategory>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QStyleFactory>
 #include <QTimer>
 
@@ -38,6 +42,23 @@ int main(int argc, char* argv[]) {
     // user's restored workspace. Normal launches continue to use the native platform store.
     const QString settingsFile = qEnvironmentVariable("LITECODE_SETTINGS_FILE");
     const QStringList arguments = application.arguments();
+    const bool activateUpdate = arguments.contains(litecode::core::activateUpdateArgument);
+    if (!activateUpdate && settingsFile.isEmpty()) {
+        const auto update = litecode::core::activatedUpdate();
+        if (!update.isEmpty() && QProcess::startDetached(update, arguments.mid(1)))
+            return 0;
+    }
+    // This guard runs after the workbench and its terminal and extension hosts are destroyed.
+    const auto restart = qScopeGuard([&application] {
+        const auto executable =
+            application.property(litecode::core::restartExecutableProperty).toString();
+        if (!executable.isEmpty() &&
+            !QProcess::startDetached(executable, {litecode::core::activateUpdateArgument},
+                                     QDir::homePath())) {
+            qWarning("Could not restart into the staged update.");
+            QProcess::startDetached(QCoreApplication::applicationFilePath(), {}, QDir::homePath());
+        }
+    });
     QList<QUrl> incomingUris;
     for (int index = 1; index < arguments.size(); ++index) {
         const bool explicitUri = arguments.at(index) == "--open-url";
@@ -111,6 +132,11 @@ int main(int argc, char* argv[]) {
     }
 #endif
     litecode::ui::GitCredentialBroker credentials(&window, &application);
+    if (activateUpdate)
+        QObject::connect(&window, &litecode::ui::MainWindow::firstFramePresented, &application, [] {
+            if (!litecode::core::activateRunningUpdate())
+                qWarning("Could not activate the staged update.");
+        });
     QObject::connect(
         &window, &litecode::ui::MainWindow::firstFramePresented, &application, [&startupTimer] {
             qInfo().noquote() << QStringLiteral("startup.first_frame_ms=%1")

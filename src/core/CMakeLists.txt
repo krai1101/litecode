@@ -11,6 +11,8 @@ add_library(litecode_core STATIC
     OperationResult.h
     ProcessLifetime.cpp
     ProcessLifetime.h
+    ReleaseUpdate.cpp
+    ReleaseUpdate.h
     SettingsService.cpp
     SettingsService.h
     GitPreferences.h

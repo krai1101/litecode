@@ -11,6 +11,49 @@ using namespace litecode::extensions;
 class ExtensionInstallTests final : public QObject {
     Q_OBJECT
   private slots:
+    void bundledUpdatePreservesUserState_data() {
+        QTest::addColumn<int>("userState");
+        QTest::newRow("default") << -1;
+        QTest::newRow("disabled") << 0;
+        QTest::newRow("enabled") << 1;
+    }
+    void bundledUpdatePreservesUserState() {
+        QFETCH(int, userState);
+        QTemporaryDir packages, installed;
+        QVERIFY(packages.isValid() && installed.isValid());
+        QVERIFY(QDir().mkpath(packages.filePath("markdown")));
+        QFile marker(packages.filePath("bundled-extensions.marker"));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        marker.close();
+        const auto source =
+            packages.filePath("markdown/" + QFileInfo(LITECODE_BUNDLED_UPDATE_V1).fileName());
+        QVERIFY(QFile::copy(LITECODE_BUNDLED_UPDATE_V1, source));
+        const auto original = installBundledExtensions(packages.path(), installed.path());
+        QVERIFY2(original.isEmpty(), qPrintable(original.join('\n')));
+        if (userState >= 0) {
+            ExtensionManager originalManager(installed.path());
+            originalManager.discover();
+            QVERIFY(originalManager.setEnabled("litecode.markdown", userState == 1));
+        }
+        QVERIFY(QFile::remove(source));
+        QVERIFY(QFile::copy(LITECODE_BUNDLED_UPDATE_V2, source));
+        const auto updated = installBundledExtensions(packages.path(), installed.path());
+        QVERIFY2(updated.isEmpty(), qPrintable(updated.join('\n')));
+        ExtensionManager manager(installed.path());
+        manager.discover();
+        QCOMPARE(manager.extensions().size(), 1);
+        QCOMPARE(manager.extensions().first().version, QString("2.0.0"));
+        QCOMPARE(manager.extensions().first().enabled, userState != 0);
+        QVERIFY(!QFileInfo::exists(installed.filePath("litecode.markdown-1.0.0")));
+        QSignalSpy removed(&manager, &ExtensionManager::uninstallFinished);
+        QVERIFY(manager.uninstall("litecode.markdown"));
+        QTRY_COMPARE(removed.size(), 1);
+        QVERIFY(removed.first().at(1).toBool());
+        QVERIFY(installBundledExtensions(packages.path(), installed.path()).isEmpty());
+        manager.discover();
+        QVERIFY(manager.extensions().isEmpty());
+    }
+
     void looseLibraryRemovalKeepsItsNeighbours() {
         QTemporaryDir installed;
         const auto library = installed.filePath(QFileInfo(LITECODE_TEST_PLUGIN).fileName());
