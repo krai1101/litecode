@@ -122,6 +122,8 @@ class TerminalPanelTest final : public QObject {
     void debugTerminalReusesViewAcrossLaunchEnvironments();
     void canceledDebugCommandNeverSubmitsInput();
     void terminalHereDoesNotChangeFutureTerminalDirectory();
+    void workspaceChangeOpensTerminalInNewRoot_data();
+    void workspaceChangeOpensTerminalInNewRoot();
     void hiddenPanelStartsOnlyWhenShown();
     void visiblePanelSetsTerminalSizeBeforeLaunch();
     void manyTerminalsCanBeDeletedWithoutLosingSelection();
@@ -308,6 +310,65 @@ void TerminalPanelTest::terminalHereDoesNotChangeFutureTerminalDirectory() {
     QCOMPARE(starts->at(0), resolvedDirectory(workspace));
     QCOMPARE(starts->at(1), resolvedDirectory(scripts));
     QCOMPARE(starts->at(2), resolvedDirectory(workspace));
+}
+
+void TerminalPanelTest::workspaceChangeOpensTerminalInNewRoot_data() {
+    QTest::addColumn<bool>("hideOnSwitch");
+    QTest::newRow("visible") << false;
+    QTest::newRow("hidden") << true;
+}
+
+void TerminalPanelTest::workspaceChangeOpensTerminalInNewRoot() {
+    QFETCH(bool, hideOnSwitch);
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const auto first = temporary.filePath("first");
+    const auto second = temporary.filePath("second workspace");
+    QVERIFY(QDir().mkpath(first));
+    QVERIFY(QDir().mkpath(second));
+    const auto starts = std::make_shared<QStringList>();
+    litecode::ui::TerminalPanel panel(
+        nullptr, [starts] { return std::make_unique<RecordingTerminalBackend>(starts); });
+    panel.setWorkingDirectory(first);
+    panel.show();
+    QTRY_COMPARE(starts->size(), 1);
+    auto* original = panel.findChild<litecode::ui::TerminalView*>();
+    QVERIFY(original && original->isVisible());
+    auto* list = panel.findChild<QListWidget*>("terminalSessionList");
+    QVERIFY(list);
+    panel.newTerminal();
+    QTRY_COMPARE(starts->size(), 2);
+    QCOMPARE(list->count(), 2);
+    list->setCurrentRow(0);
+    QVERIFY(original->isVisible());
+
+    if (hideOnSwitch)
+        panel.hide();
+    panel.setWorkingDirectory(second);
+    if (hideOnSwitch) {
+        QCoreApplication::processEvents();
+        QCOMPARE(starts->size(), 2);
+        QCOMPARE(list->count(), 0);
+        QVERIFY(!panel.hasTerminals());
+        panel.show();
+    }
+    QTRY_COMPARE(starts->size(), 3);
+    QCOMPARE(starts->last(), resolvedDirectory(second));
+    QCOMPARE(list->count(), 1);
+    QVERIFY(original->isHidden());
+
+    panel.setWorkingDirectory(second);
+    panel.hide();
+    panel.show();
+    QCoreApplication::processEvents();
+    QCOMPARE(starts->size(), 3);
+
+    panel.setWorkingDirectory(first);
+    QCOMPARE(list->count(), 2);
+    QCOMPARE(list->currentRow(), 0);
+    QVERIFY(original->isVisible());
+    QCoreApplication::processEvents();
+    QCOMPARE(starts->size(), 3);
 }
 
 void TerminalPanelTest::hiddenPanelStartsOnlyWhenShown() {
