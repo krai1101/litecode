@@ -1,0 +1,9 @@
+{
+  "id": "litecode.markdown",
+  "displayName": "Bundled update fixture",
+  "version": "@fixture_version@",
+  "apiVersion": 25,
+  "qtVersion": "@Qt6Core_VERSION@",
+  "architecture": "@LITECODE_PLUGIN_ARCH@",
+  "activationEvents": ["onUri"]
+}

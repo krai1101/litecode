@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $resolvedRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
 $required = @(
+    'litecode-release-version',
     'bin\LiteCode.exe',
     'bin\LiteCodeExtensionHost.exe',
     'bin\LiteCodeGitAskPass.exe',

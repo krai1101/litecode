@@ -14,6 +14,10 @@ function(add_litecode_qtest test_name target)
         endif()
     endif()
 endfunction()
+add_executable(litecode_release_update_tests tst_release_update.cpp)
+target_link_libraries(litecode_release_update_tests PRIVATE litecode_core Qt6::Test litecode_project_options)
+add_litecode_qtest(litecode.update.release litecode_release_update_tests)
+
 add_executable(litecode_dap_protocol_tests tst_dap_protocol.cpp)
 target_link_libraries(litecode_dap_protocol_tests PRIVATE litecode_debug Qt6::Test litecode_project_options)
 add_litecode_qtest(litecode.debug.dap_protocol litecode_dap_protocol_tests)
@@ -337,6 +341,23 @@ configure_file(fixtures/other-formatter-extension.json.in other-formatter-extens
 configure_file(fixtures/conflicting-command-extension.json.in conflicting-command-extension.json @ONLY)
 configure_file(fixtures/conflicting-chat-extension.json.in conflicting-chat-extension.json @ONLY)
 configure_file(fixtures/default-debug-extension.json.in default-debug-extension.json @ONLY)
+foreach(revision IN ITEMS 1 2)
+    set(fixture_version "${revision}.0.0")
+    set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/bundled-fixture-${revision}")
+    configure_file(fixtures/bundled-update-extension.json.in
+        "${fixture_dir}/bundled-update-extension.json" @ONLY)
+    set(fixture_target "litecode_bundled_update_fixture_${revision}")
+    add_library(${fixture_target} MODULE fixtures/BundledUpdateExtension.cpp)
+    set_property(SOURCE fixtures/BundledUpdateExtension.cpp APPEND PROPERTY OBJECT_DEPENDS
+        "${fixture_dir}/bundled-update-extension.json")
+    target_include_directories(${fixture_target} PRIVATE "${fixture_dir}")
+    target_link_libraries(${fixture_target} PRIVATE LiteCode::ExtensionSDK)
+    set_property(TARGET ${fixture_target} APPEND PROPERTY AUTOGEN_TARGET_DEPENDS
+        "${fixture_dir}/bundled-update-extension.json")
+    add_dependencies(litecode_extension_install_tests ${fixture_target})
+    target_compile_definitions(litecode_extension_install_tests PRIVATE
+        LITECODE_BUNDLED_UPDATE_V${revision}="$<TARGET_FILE:${fixture_target}>")
+endforeach()
 add_library(litecode_default_debug_test_extension MODULE fixtures/DefaultDebugExtension.cpp)
 set_source_files_properties(fixtures/DefaultDebugExtension.cpp PROPERTIES OBJECT_DEPENDS
     ${CMAKE_CURRENT_BINARY_DIR}/default-debug-extension.json)

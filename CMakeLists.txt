@@ -50,6 +50,14 @@ endif()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker" CONTENT "LiteCode\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker"
         DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/litecode-release-version"
+    CONTENT "${PROJECT_VERSION}\n")
+if(APPLE)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/litecode-release-version"
+            DESTINATION LiteCode.app/Contents/Resources)
+else()
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/litecode-release-version" DESTINATION .)
+endif()
 add_subdirectory(extensions/codex)
 add_subdirectory(extensions/python-debugger)
 add_subdirectory(extensions/java-debugger)

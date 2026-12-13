@@ -60,6 +60,7 @@ class ExplorerFileSystemModel;
 class ExplorerController;
 class EditorSessionController;
 class WorkbenchController;
+class ReleaseUpdateController;
 class SidebarService;
 class WorkbenchTitleBar;
 class WindowOutline;
@@ -242,6 +243,7 @@ class MainWindow final : public QMainWindow {
     EditorArea* editorArea_{};
     TerminalPanel* terminalPanel_{};
     CommandRegistry* commands_{};
+    ReleaseUpdateController* releaseUpdates_{};
     KeyboardShortcutsDialog* keyboardShortcutsDialog_{};
     SettingsDialog* settingsDialog_{};
     QTimer* userSettingsPollTimer_{};

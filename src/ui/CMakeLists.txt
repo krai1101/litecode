@@ -151,6 +151,8 @@ add_library(litecode_ui STATIC
     KeyboardShortcutsDialog.cpp
     KeyboardShortcutsDialog.h
     MainWindow.cpp
+    ReleaseUpdateController.cpp
+    ReleaseUpdateController.h
     extensions/OutputPanel.cpp
     extensions/LogLevelCommands.cpp
     extensions/OutputPanel.h

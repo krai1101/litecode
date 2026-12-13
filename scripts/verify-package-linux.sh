@@ -7,6 +7,7 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 package=$(cd -- "$1" && pwd -P)
+test -f "$package/litecode-release-version"
 test -x "$package/bin/LiteCode"
 test -f "$package/extensions/python-debugger/liblitecode_python_debugger_extension.so"
 test -f "$package/extensions/python-debugger/bundled/libs/debugpy/adapter/__main__.py"

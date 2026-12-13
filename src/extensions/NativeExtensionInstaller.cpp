@@ -9,6 +9,7 @@
 #include <QPluginLoader>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QVersionNumber>
 
 namespace litecode::extensions {
 namespace {
@@ -17,7 +18,8 @@ constexpr auto bundledMarker = "bundled-extensions.marker";
 
 NativeExtensionInstallResult installPackage(const QString& source, const QDir& root,
                                             ExtensionInstallMode mode, const QString& expectedId,
-                                            bool* alreadyInstalled = nullptr) {
+                                            bool* alreadyInstalled = nullptr,
+                                            bool upgradeBundled = false) {
     NativeExtensionInstallResult result;
     const auto fail = [&result](const QString& error) {
         result.error = error;
@@ -59,20 +61,49 @@ NativeExtensionInstallResult installPackage(const QString& source, const QDir& r
     result.id = manifest.value("id").toString();
     if (!expectedId.isEmpty() && result.id != expectedId)
         return fail("The bundled extension does not match its package identity.");
-    // An existing version may still be loaded by a host. Never overwrite it or
-    // silently install a duplicate identity; explicit update management is separate.
+    const auto version = manifest.value("version").toString();
+    if (upgradeBundled) {
+        const auto prefix = result.id + '-';
+        const auto packages =
+            root.entryList({prefix + '*'}, QDir::Dirs | QDir::NoSymLinks | QDir::NoDotAndDotDot);
+        if (packages.size() != 1 ||
+            QVersionNumber::fromString(version) <=
+                QVersionNumber::fromString(packages.first().mid(prefix.size())))
+            return result;
+    }
+    QFileInfo previousLibrary;
+    QString previousVersion;
     QDirIterator installed(root.absolutePath(), QDir::Files | QDir::NoSymLinks,
                            QDirIterator::Subdirectories);
     while (installed.hasNext()) {
         const auto path = installed.next();
-        if (QLibrary::isLibrary(path) &&
-            QPluginLoader(path).metaData().value("MetaData").toObject().value("id").toString() ==
-                result.id) {
-            if (alreadyInstalled)
-                *alreadyInstalled = true;
+        if (!QLibrary::isLibrary(path))
+            continue;
+        const auto current = QPluginLoader(path).metaData().value("MetaData").toObject();
+        if (current.value("id").toString() != result.id)
+            continue;
+        if (alreadyInstalled)
+            *alreadyInstalled = true;
+        if (!upgradeBundled)
             return fail(
                 "This extension is already installed. Existing libraries were not changed.");
-        }
+        if (!previousLibrary.filePath().isEmpty())
+            return fail("This extension has multiple installed copies.");
+        previousLibrary.setFile(path);
+        previousVersion = current.value("version").toString();
+    }
+    QByteArray previousHash;
+    if (upgradeBundled) {
+        // A missing installation means the user removed the bundled extension.
+        if (previousLibrary.filePath().isEmpty() ||
+            QVersionNumber::fromString(version) <= QVersionNumber::fromString(previousVersion) ||
+            previousLibrary.dir().absolutePath() !=
+                root.filePath(result.id + '-' + previousVersion))
+            return result;
+        previousHash = extensionLibraryHash(previousLibrary.absoluteFilePath());
+        if (previousHash.isEmpty() ||
+            defaultEnabledExtensionHash(previousLibrary.absoluteFilePath()) != previousHash)
+            return result;
     }
     QTemporaryDir stage(root.filePath(".install-XXXXXX"));
     if (!stage.isValid())
@@ -114,16 +145,44 @@ NativeExtensionInstallResult installPackage(const QString& source, const QDir& r
     if (stagedMetadata.value("MetaData").toObject() != manifest ||
         !stagedMetadata.value("IID").toString().startsWith("org.litecode.Extension/"))
         return fail("The extension changed while being copied. Installation was not committed.");
+    QByteArray hash;
     if (mode == ExtensionInstallMode::Enabled) {
-        const auto hash = extensionLibraryHash(stagedLibrary);
+        hash = extensionLibraryHash(stagedLibrary);
         QFile receipt(staged.filePath(defaultHashFile));
         if (hash.isEmpty() || !receipt.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
             receipt.write(hash) != hash.size() || !receipt.flush())
             return fail("Cannot record default extension enablement.");
     }
-    const auto destination = root.filePath(result.id + '-' + manifest.value("version").toString());
-    if (QFileInfo::exists(destination) || !QDir().rename(stage.path(), destination))
-        return fail("Cannot commit extension installation. No installed library was replaced.");
+    const auto destination = root.filePath(result.id + '-' + version);
+    if (QFileInfo::exists(destination))
+        return fail("The extension destination already exists.");
+    if (upgradeBundled) {
+        const auto previousPath = previousLibrary.dir().absolutePath();
+        QTemporaryDir backup(root.filePath(".upgrade-XXXXXX"));
+        if (!backup.isValid())
+            return fail("Cannot back up the previous extension version.");
+        const auto backupPath = QDir(backup.path()).filePath("previous");
+        if (!QDir().rename(previousPath, backupPath))
+            return fail("Close other LiteCode windows to finish updating this extension.");
+        if (!QDir().rename(stage.path(), destination)) {
+            if (!QDir().rename(backupPath, previousPath))
+                backup.setAutoRemove(false);
+            return fail("Cannot install the bundled extension update.");
+        }
+        QSettings enabled(root.filePath("enabled.ini"), QSettings::IniFormat);
+        const auto trustedKey = result.id + "/trustedHash";
+        if (enabled.value(trustedKey).toByteArray() == previousHash)
+            enabled.setValue(trustedKey, hash);
+        enabled.sync();
+        if (enabled.status() != QSettings::NoError) {
+            if (!QDir().rename(destination, stage.path()) ||
+                !QDir().rename(backupPath, previousPath))
+                backup.setAutoRemove(false);
+            return fail("Cannot record the updated extension trust state.");
+        }
+    } else if (!QDir().rename(stage.path(), destination)) {
+        return fail("Cannot commit extension installation.");
+    }
     stage.setAutoRemove(false);
     result.path = QDir(destination).filePath(plugin.fileName());
     return result;
@@ -189,15 +248,16 @@ QStringList installBundledExtensions(const QString& packagesDirectory,
         }
         const auto id = QStringLiteral("litecode.") + QString::fromLatin1(name);
         QSettings bundled(root.filePath("bundled.ini"), QSettings::IniFormat);
-        if (bundled.value(id).toBool())
-            continue;
+        const bool seeded = bundled.value(id).toBool();
         bool alreadyInstalled = false;
-        const auto result =
-            installPackage(source, root, ExtensionInstallMode::Enabled, id, &alreadyInstalled);
-        if (!result.error.isEmpty() && !alreadyInstalled) {
+        const auto result = installPackage(source, root, ExtensionInstallMode::Enabled, id,
+                                           &alreadyInstalled, seeded);
+        if (!result.error.isEmpty() && (seeded || !alreadyInstalled)) {
             errors.append(id + ": " + result.error);
             continue;
         }
+        if (seeded)
+            continue;
         bundled.setValue(id, true);
         bundled.sync();
         if (bundled.status() != QSettings::NoError)
