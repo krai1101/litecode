@@ -42,8 +42,12 @@ QString extractionProgram() {
 ReleaseUpdateController::ReleaseUpdateController(QMainWindow& window, QAction& action)
     : QObject(&window), window_(window), action_(action) {
     connect(&extractor_, &QProcess::finished, this, &ReleaseUpdateController::finishExtraction);
+    connect(&extractor_, &QProcess::started, this, [this] {
+        if (closeAfterExtraction_)
+            extractor_.kill();
+    });
     connect(&extractor_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
+        if (error == QProcess::FailedToStart && !finishCancellation())
             fail(tr("Could not start the ZIP extractor."));
     });
     if (!core::runningReleaseRoot().isEmpty() && !core::releasePlatform().isEmpty()) {
@@ -60,11 +64,28 @@ ReleaseUpdateController::ReleaseUpdateController(QMainWindow& window, QAction& a
 
 ReleaseUpdateController::~ReleaseUpdateController() {
     extractor_.disconnect(this);
-    if (extractor_.state() != QProcess::NotRunning) {
+    if (extractor_.state() != QProcess::NotRunning)
         extractor_.kill();
-        extractor_.waitForFinished(1000);
-    }
     archive_.close();
+}
+
+bool ReleaseUpdateController::cancelExtractionForClose() {
+    const auto state = extractor_.state();
+    if (state == QProcess::NotRunning)
+        return false;
+    closeAfterExtraction_ = true;
+    if (state == QProcess::Running)
+        extractor_.kill();
+    return true;
+}
+
+bool ReleaseUpdateController::finishCancellation() {
+    if (!closeAfterExtraction_)
+        return false;
+    closeAfterExtraction_ = false;
+    fail(tr("Update preparation canceled."));
+    QTimer::singleShot(0, this, [this] { window_.close(); });
+    return true;
 }
 
 void ReleaseUpdateController::runAction() {
@@ -212,6 +233,8 @@ void ReleaseUpdateController::extract() {
 }
 
 void ReleaseUpdateController::finishExtraction(int code, QProcess::ExitStatus status) {
+    if (finishCancellation())
+        return;
     if (status != QProcess::NormalExit || code != 0) {
         fail(tr("Could not extract the LiteCode update."));
         return;

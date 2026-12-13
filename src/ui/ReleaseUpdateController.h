@@ -23,18 +23,19 @@ class ReleaseUpdateController final : public QObject {
     ReleaseUpdateController(QMainWindow& window, QAction& action);
     ~ReleaseUpdateController() override;
     void runAction();
+    bool cancelExtractionForClose();
 
   private:
     void check(bool interactive);
     void download();
     void extract();
     void finishExtraction(int code, QProcess::ExitStatus status);
+    bool finishCancellation();
     void fail(const QString& message);
 
     QMainWindow& window_;
     QAction& action_;
     QNetworkAccessManager network_;
-    QProcess extractor_;
     QFile archive_;
     QCryptographicHash digest_{QCryptographicHash::Sha256};
     std::unique_ptr<QTemporaryDir> staging_;
@@ -42,6 +43,8 @@ class ReleaseUpdateController final : public QObject {
     QString readyExecutable_;
     qint64 received_{};
     bool writeFailed_{};
+    bool closeAfterExtraction_{};
+    QProcess extractor_;
 };
 
 } // namespace litecode::ui

@@ -3812,6 +3812,10 @@ void MainWindow::toggleSearchResultFile(QListWidgetItem* header) {
     searchResults_->setUpdatesEnabled(true);
 }
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (releaseUpdates_->cancelExtractionForClose()) {
+        event->ignore();
+        return;
+    }
     closing_ = true;
     if (!editorSessionController_->closeAllForApplicationExit()) {
         closing_ = false;
