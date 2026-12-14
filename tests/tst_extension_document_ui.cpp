@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 using namespace litecode;
@@ -192,12 +193,25 @@ class ExtensionDocumentUiTests final : public QObject {
         const auto initialVersion = opened.result().version;
         QSignalSpy closed(&area, &ui::EditorArea::documentClosed);
         QVERIFY(!area.hasDocumentEditor(id));
-        {
+#ifdef Q_OS_WIN
+        QFile reader(path);
+        QVERIFY(reader.open(QIODevice::ReadOnly));
+        QTimer::singleShot(150, &reader, [&reader] { reader.close(); });
+#endif
+        QString replacementError;
+        bool replaced = false;
+        const auto replace = [&] {
+            if (replaced)
+                return true;
             QSaveFile file(path);
-            QVERIFY(file.open(QIODevice::WriteOnly));
-            QCOMPARE(file.write("replacement"), qint64(11));
-            QVERIFY(file.commit());
-        }
+            replaced =
+                file.open(QIODevice::WriteOnly) && file.write("replacement") == 11 && file.commit();
+            if (!replaced)
+                replacementError = file.errorString();
+            return replaced;
+        };
+        // Windows can reject an atomic replacement while a snapshot reader has the file open.
+        QTRY_VERIFY2_WITH_TIMEOUT(replace(), qPrintable(replacementError), 3000);
         QTRY_COMPARE(area.extensionDocumentSnapshot(id)->text, QString("replacement"));
         QVERIFY(area.extensionDocumentSnapshot(id)->version > initialVersion);
         QVERIFY(!area.extensionDocumentSnapshot(id)->dirty);
