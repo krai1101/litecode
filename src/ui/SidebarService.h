@@ -39,6 +39,7 @@ class SidebarService final : public QObject {
     void open(const QString& id, bool focus = false);
     void move(const QString& id, Location location);
     void setAvailable(const QString& id, bool available);
+    void setContainerTitle(const QString& id, const QString& title);
     void toggle(Location location);
     void setVisible(Location location, bool visible);
     bool resizeFromDrag(QDockWidget& dock, int requestedWidth, int initialWidth);

@@ -47,8 +47,9 @@ if(APPLE)
 else()
     set(LITECODE_BUNDLED_EXTENSIONS_DIR extensions)
 endif()
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker" CONTENT "LiteCode\n")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/bundled-extensions.marker"
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/extension-packages/bundled-extensions.marker"
+    CONTENT "LiteCode\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/extension-packages/bundled-extensions.marker"
         DESTINATION "${LITECODE_BUNDLED_EXTENSIONS_DIR}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/litecode-release-version"
     CONTENT "${PROJECT_VERSION}\n")

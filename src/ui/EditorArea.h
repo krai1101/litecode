@@ -222,6 +222,7 @@ class EditorArea final : public QWidget {
     void scheduleEditorStateChanged();
     void updateTabTitle(Page& page);
     void updateTabDecoration(const Page& page, int index);
+    void requestTabClose(int index);
     bool closePage(int index);
     void findNext();
     void findPrevious();

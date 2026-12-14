@@ -93,6 +93,8 @@ NativeExtensionInstallResult installPackage(const QString& source, const QDir& r
         previousVersion = current.value("version").toString();
     }
     QByteArray previousHash;
+    QSettings enabled(root.filePath("enabled.ini"), QSettings::IniFormat);
+    const auto trustedKey = result.id + "/trustedHash";
     if (upgradeBundled) {
         // A missing installation means the user removed the bundled extension.
         if (previousLibrary.filePath().isEmpty() ||
@@ -102,7 +104,8 @@ NativeExtensionInstallResult installPackage(const QString& source, const QDir& r
             return result;
         previousHash = extensionLibraryHash(previousLibrary.absoluteFilePath());
         if (previousHash.isEmpty() ||
-            defaultEnabledExtensionHash(previousLibrary.absoluteFilePath()) != previousHash)
+            (defaultEnabledExtensionHash(previousLibrary.absoluteFilePath()) != previousHash &&
+             enabled.value(trustedKey).toByteArray() != previousHash))
             return result;
     }
     QTemporaryDir stage(root.filePath(".install-XXXXXX"));
@@ -169,8 +172,6 @@ NativeExtensionInstallResult installPackage(const QString& source, const QDir& r
                 backup.setAutoRemove(false);
             return fail("Cannot install the bundled extension update.");
         }
-        QSettings enabled(root.filePath("enabled.ini"), QSettings::IniFormat);
-        const auto trustedKey = result.id + "/trustedHash";
         if (enabled.value(trustedKey).toByteArray() == previousHash)
             enabled.setValue(trustedKey, hash);
         enabled.sync();
@@ -220,6 +221,12 @@ QString bundledExtensionDirectory(const QString& executableDirectory) {
 #ifdef Q_OS_MACOS
     const auto path = executable.absoluteFilePath("../Resources/extensions");
 #else
+    const QDir source(QDir::cleanPath(executable.absoluteFilePath("..")));
+    if (executable.dirName() == "app" && source.dirName() == "src") {
+        const QDir buildPackages(source.absoluteFilePath("../extension-packages"));
+        if (QFileInfo(buildPackages.filePath(bundledMarker)).isFile())
+            return QDir::cleanPath(buildPackages.absolutePath());
+    }
     const auto path = executable.absoluteFilePath("../extensions");
 #endif
     return QFileInfo(QDir(path).filePath(bundledMarker)).isFile() ? QDir::cleanPath(path)

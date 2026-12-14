@@ -318,7 +318,7 @@ SourceControlPanel::SourceControlPanel(QWidget* parent) : QWidget(parent) {
     initialize_ = new components::Button(tr("Initialize Repository"), emptyWelcome_,
                                          components::ButtonVariant::Primary);
     initialize_->setObjectName("gitInitializeRepository");
-    initialize_->setMinimumHeight(32);
+    initialize_->setProperty("uiDensity", "compact");
     emptyLayout->addWidget(initialize_);
     emptyDocs_ = new QLabel(emptyWelcome_);
     emptyDocs_->setObjectName("scmEmptyDocs");

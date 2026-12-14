@@ -467,6 +467,14 @@ class SourceControlUiTests : public QObject {
         QVERIFY(actions->isHidden());
         controller->showSidebar(ui::SidebarView::RunDebug);
         QVERIFY(!actions->isHidden());
+        auto* title = dock->titleBarWidget()->findChild<QLabel*>("dockHeaderTitle");
+        QVERIFY(title);
+        QCOMPARE(title->text(), QString("Run and Debug"));
+        QTemporaryDir emptyWorkspace;
+        QVERIFY(emptyWorkspace.isValid());
+        QVERIFY(window.openWorkspaceFolder(emptyWorkspace.path(), &error));
+        controller->showSidebar(ui::SidebarView::RunDebug);
+        QTRY_COMPARE(title->text(), QString("Run And Debug: Run"));
     }
     void pausedDebugSessionSharesBottomPanelWithTerminal() {
         ui::Theme::apply(*qApp, false);
@@ -690,6 +698,7 @@ class SourceControlUiTests : public QObject {
         QCOMPARE(welcome->layout()->contentsMargins(), QMargins(20, 14, 20, 0));
         QTRY_VERIFY_WITH_TIMEOUT(button->isVisible(), 5000);
         QCOMPARE(button->width(), welcome->width() - 40);
+        QVERIFY(button->height() <= 28);
         const QString capture = qEnvironmentVariable("LITECODE_NO_REPOSITORY_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(panel.grab().save(capture));

@@ -25,7 +25,7 @@ class CodexAuthUiTests final : public QObject {
     void authenticationThroughSeparateHost() {
         QTemporaryDir extensions, workspace;
         const QFileInfo plugin(LITECODE_CODEX_PLUGIN);
-        const QDir package(extensions.filePath("litecode.codex-1.0.0"));
+        const QDir package(extensions.filePath("litecode.codex-1.0.1"));
         QVERIFY(QDir().mkpath(package.filePath("runtime/bin")));
         QVERIFY(QFile::copy(plugin.filePath(), package.filePath(plugin.fileName())));
         QVERIFY(QFile::copy(plugin.dir().filePath("codex.svg"), package.filePath("codex.svg")));

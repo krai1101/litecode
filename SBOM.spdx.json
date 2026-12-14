@@ -22,8 +22,8 @@
     {
       "name": "OpenAI Codex",
       "SPDXID": "SPDXRef-Package-Codex",
-      "versionInfo": "0.172.0",
-      "downloadLocation": "https://github.com/openai/codex/releases/tag/rust-v0.172.0",
+      "versionInfo": "0.177.4",
+      "downloadLocation": "https://github.com/openai/codex/releases/tag/rust-v0.177.4",
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0 AND MIT",
       "licenseDeclared": "Apache-2.0",

@@ -157,6 +157,16 @@ void SidebarService::addContainer(const QString& id, const QString& title, QWidg
         migrateLegacyContainer(id);
 }
 bool SidebarService::contains(const QString& id) const { return entries_.contains(id); }
+void SidebarService::setContainerTitle(const QString& id, const QString& title) {
+    auto entry = entries_.find(id);
+    if (entry == entries_.end() || entry->title == title)
+        return;
+    entry->title = title;
+    if (entry->location == Location::Secondary)
+        refresh();
+    else if (host(entry->location).active == id)
+        host(entry->location).dock->setWindowTitle(title);
+}
 bool SidebarService::isAvailable(const QString& id) const {
     const auto it = entries_.constFind(id);
     return !stopped_ && it != entries_.cend() && it->available && it->content;

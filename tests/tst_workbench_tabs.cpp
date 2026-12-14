@@ -5,6 +5,7 @@
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/explorer/ExplorerFileSystemModel.h"
 #include "ui/extensions/NativeViewService.h"
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
@@ -27,6 +28,55 @@ class WorkbenchTabsTests final : public QObject {
     Q_OBJECT
   private slots:
     void initTestCase() { litecode::ui::Theme::apply(*qApp, false); }
+    void tabContextMenuClosesExtensionPagesAndFiles() {
+        QTemporaryDir folder;
+        QFile file(folder.filePath("sample.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("Sample\n");
+        file.close();
+
+        litecode::ui::EditorArea editor;
+        editor.resize(800, 400);
+        editor.show();
+        auto* bar = editor.findChild<WorkbenchTabs*>()->tabBar();
+        QSignalSpy closed(&editor, &litecode::ui::EditorArea::documentCloseRequested);
+        connect(&editor, &litecode::ui::EditorArea::documentCloseRequested, &editor,
+                [&editor](litecode::core::DocumentId id) { editor.closeDocument(id); });
+        const auto choose = [&](int index, const QString& label) {
+            QTimer selection;
+            selection.setSingleShot(true);
+            connect(&selection, &QTimer::timeout, &editor, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu)
+                    return;
+                for (auto* action : menu->actions()) {
+                    if (action->text() == label && action->isEnabled()) {
+                        menu->setActiveAction(action);
+                        QTest::keyClick(menu, Qt::Key_Return);
+                        break;
+                    }
+                }
+                menu->close();
+            });
+            selection.start(0);
+            const auto point = bar->tabRect(index).center();
+            QContextMenuEvent event(QContextMenuEvent::Mouse, point, bar->mapToGlobal(point));
+            QApplication::sendEvent(bar, &event);
+        };
+
+        QVERIFY(editor.openFile(file.fileName()));
+        editor.openAuxiliaryTab("extension:first", "Extension: First", new QWidget);
+        editor.openAuxiliaryTab("extension:second", "Extension: Second", new QWidget);
+        choose(1, "Close Others");
+        QCOMPARE(closed.size(), 1);
+        QCOMPARE(bar->count(), 1);
+        QCOMPARE(bar->tabText(0), QString("Extension: First"));
+
+        QVERIFY(editor.openFile(file.fileName()));
+        choose(1, "Close All");
+        QCOMPARE(closed.size(), 2);
+        QCOMPARE(bar->count(), 0);
+    }
     void documentPreviewSwitchesTheCurrentEditorInPlace() {
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
