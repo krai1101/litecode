@@ -2,10 +2,10 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "LiteCode-0.2.2",
-  "documentNamespace": "https://github.com/krai1101/litecode/spdx/LiteCode-0.2.2-20261213",
+  "name": "LiteCode-0.2.3",
+  "documentNamespace": "https://github.com/krai1101/litecode/spdx/LiteCode-0.2.3-20261214",
   "creationInfo": {
-    "created": "2026-12-13T00:00:00Z",
+    "created": "2026-12-14T00:00:00Z",
     "creators": ["Tool: LiteCode release process"]
   },
   "packages": [
@@ -32,7 +32,7 @@
     {
       "name": "LiteCode",
       "SPDXID": "SPDXRef-Package-LiteCode",
-      "versionInfo": "0.2.2",
+      "versionInfo": "0.2.3",
       "downloadLocation": "https://github.com/krai1101/litecode",
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
