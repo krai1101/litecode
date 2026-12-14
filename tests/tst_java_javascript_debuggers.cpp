@@ -58,17 +58,65 @@ class PackagedDebuggerTests final : public QObject {
         QCOMPARE(openFile.size(), 1);
         QCOMPARE(configure.size(), 1);
         QCOMPARE(start.size(), 1);
+        auto* welcome = panel.findChild<QWidget*>("debugWelcome");
+        QVERIFY(welcome);
+        auto* runHeader = welcome->findChild<QToolButton*>("debugSectionHeader");
+        QVERIFY(runHeader);
+        QTest::mouseClick(runHeader, Qt::LeftButton);
+        QTRY_VERIFY(!run->isVisible());
+        QTRY_VERIFY(breakpoints->mapTo(&panel, QPoint{}).y() < panel.height() / 3);
+        QVERIFY(runHeader->mapTo(&panel, QPoint{}).y() < runHeader->height());
+        panel.toggleBreakpoint(file, 8);
+        QTRY_VERIFY(!breakpoints->isVisible());
+        QToolButton* breakpointHeader = nullptr;
+        for (auto* header : panel.findChildren<QToolButton*>("debugSectionHeader")) {
+            if (header->text() == "Breakpoints") {
+                breakpointHeader = header;
+                break;
+            }
+        }
+        QVERIFY(breakpointHeader);
+        auto* divider = panel.findChild<QWidget*>("debugWelcomeDivider");
+        QVERIFY(divider);
+        QVERIFY(!breakpointHeader->isVisible());
+        QVERIFY(!divider->isVisible());
+        QVERIFY(!runHeader->isVisible());
+        QVERIFY(run->isVisible());
+        QCOMPARE(panel.sidebarTitle(), QString("Run And Debug: Run"));
+        QVERIFY(prompt->text().contains("which can be debugged or run."));
         if (const auto capture = qEnvironmentVariable("LITECODE_DEBUG_WELCOME_CAPTURE");
             !capture.isEmpty())
             QVERIFY(panel.grab().save(capture));
+        panel.toggleBreakpoint(file, 8);
+        QTRY_VERIFY(breakpoints->isVisible());
+        QVERIFY(breakpointHeader->isVisible());
+        QVERIFY(divider->isVisible());
+        QVERIFY(runHeader->isVisible());
+        QVERIFY(!run->isVisible());
+        QCOMPARE(panel.sidebarTitle(), QString("Run and Debug"));
+        QTest::mouseClick(runHeader, Qt::LeftButton);
+        QTRY_VERIFY(run->isVisible() &&
+                    breakpoints->mapTo(&panel, QPoint{}).y() > panel.height() / 2);
         panel.setActiveFile(file);
-        QVERIFY(!prompt->isVisible());
+        QVERIFY(prompt->isVisible());
         panel.selectDynamicConfiguration(
             {{"name", "Current File"}, {"type", "node"}, {"request", "launch"}});
         QVERIFY(!run->isVisible());
+        QVERIFY(!prompt->isVisible());
         QVERIFY(panel.findChild<QTreeWidget*>("debugVariables")->isVisible());
         QVERIFY(breakpoints->isVisible());
         QCOMPARE(breakpoints->topLevelItemCount(), 1);
+
+        auto* sections = panel.findChild<QWidget*>("debugSections");
+        QVERIFY(sections);
+        const auto headers = sections->findChildren<QToolButton*>("debugSectionHeader");
+        QCOMPARE(headers.size(), 4);
+        for (auto* header : headers)
+            QTest::mouseClick(header, Qt::LeftButton);
+        QTRY_VERIFY(headers.first()->mapTo(&panel, QPoint{}).y() < panel.height() / 4);
+        QVERIFY(headers.last()->mapTo(&panel, QPoint{}).y() < panel.height() / 2);
+        QTest::mouseClick(headers.first(), Qt::LeftButton);
+        QTRY_VERIFY(sections->height() > panel.height() / 2);
     }
 
     void configurationPickerOpensOnSingleClick() {

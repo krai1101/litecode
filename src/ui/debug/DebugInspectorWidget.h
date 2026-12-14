@@ -31,6 +31,7 @@ class DebugInspectorWidget final : public QWidget {
   public:
     explicit DebugInspectorWidget(debug::DebugSession& session, QWidget* parent = nullptr);
     void setBreakpoints(const QMap<QString, QSet<int>>& breakpoints);
+    bool hasBreakpointRows() const;
     void setInspectionVisible(bool visible);
     void clearWorkspace();
     void setTargetName(const QString& name) { targetName_ = name; }
@@ -40,6 +41,7 @@ class DebugInspectorWidget final : public QWidget {
   signals:
     void openLocationRequested(const QString& path, int line);
     void removeBreakpointRequested(const QString& path, int line);
+    void breakpointRowsAvailable(bool available);
     void activeFrameChanged(const QString& path, int line);
 
   protected:
@@ -57,6 +59,7 @@ class DebugInspectorWidget final : public QWidget {
     void updateTreePalettes();
     void refreshBreakpointRows();
     void updateBreakpointHeight();
+    void updateInspectionHeight();
 
     debug::DebugSession& session_;
     QSplitter* sections_{};
@@ -64,6 +67,8 @@ class DebugInspectorWidget final : public QWidget {
     QList<int> inspectionSizes_;
     QWidget* breakpointHeader_{};
     QWidget* breakpointBody_{};
+    QToolButton* breakpointToggle_{};
+    bool breakpointExpanded_{true};
     bool inspectionVisible_{true};
     QTreeWidget* variables_{};
     QTreeWidget* watch_{};

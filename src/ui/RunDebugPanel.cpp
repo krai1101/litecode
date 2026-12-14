@@ -107,6 +107,7 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     welcomeLayout->setContentsMargins(4, 0, 8, 0);
     welcomeLayout->setSpacing(0);
     auto* welcomeHeader = new components::IconButton(welcome);
+    welcomeHeader_ = welcomeHeader;
     welcomeHeader->setObjectName("debugSectionHeader");
     welcomeHeader->setText(tr("Run"));
     welcomeHeader->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -116,17 +117,20 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     setThemedIcon(welcomeHeader, ":/icons/chevron-down.svg");
     welcomeLayout->addWidget(welcomeHeader);
     auto* welcomeBody = new QWidget(welcome);
+    welcomeBody_ = welcomeBody;
     auto* welcomeBodyLayout = new QVBoxLayout(welcomeBody);
     welcomeBodyLayout->setContentsMargins(16, 14, 12, 0);
     welcomeBodyLayout->setSpacing(12);
-    welcomePrompt_ =
-        new QLabel(tr("<a href=\"open\">Open a file</a> to run or debug it."), welcomeBody);
-    welcomePrompt_->setObjectName("debugWelcomeOpenFile");
-    welcomePrompt_->setTextFormat(Qt::RichText);
-    welcomePrompt_->setTextInteractionFlags(Qt::LinksAccessibleByMouse |
-                                            Qt::LinksAccessibleByKeyboard);
-    welcomePrompt_->setWordWrap(true);
-    welcomeBodyLayout->addWidget(welcomePrompt_);
+    auto* welcomePrompt = new QLabel(
+        tr("<a href=\"open\" style=\"text-decoration: none;\">Open a file</a> which can be "
+           "debugged or run."),
+        welcomeBody);
+    welcomePrompt->setObjectName("debugWelcomeOpenFile");
+    welcomePrompt->setTextFormat(Qt::RichText);
+    welcomePrompt->setTextInteractionFlags(Qt::LinksAccessibleByMouse |
+                                           Qt::LinksAccessibleByKeyboard);
+    welcomePrompt->setWordWrap(true);
+    welcomeBodyLayout->addWidget(welcomePrompt);
     auto* welcomeButton = new components::Button(tr("Run and Debug"), welcomeBody,
                                                  components::ButtonVariant::Primary);
     welcomeButton->setObjectName("runDebugWelcomeButton");
@@ -134,7 +138,9 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     welcomeButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     welcomeBodyLayout->addWidget(welcomeButton);
     auto* guidance = new QLabel(
-        tr("Customize debugging with a <a href=\"launch\">launch.json file</a>."), welcomeBody);
+        tr("To customize Run and Debug <a href=\"launch\" style=\"text-decoration: none;\">"
+           "create a launch.json file</a>."),
+        welcomeBody);
     guidance->setObjectName("debugWelcomeConfiguration");
     guidance->setTextFormat(Qt::RichText);
     guidance->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
@@ -142,24 +148,24 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     welcomeBodyLayout->addWidget(guidance);
     welcomeBodyLayout->addStretch();
     welcomeLayout->addWidget(welcomeBody, 1);
-    connect(welcomeHeader, &QToolButton::clicked, this,
-            [welcomeHeader, welcomeBody, open = true]() mutable {
-                open = !open;
-                welcomeBody->setVisible(open);
-                setThemedIcon(welcomeHeader,
-                              open ? ":/icons/chevron-down.svg" : ":/icons/chevron-right.svg");
-            });
+    connect(welcomeHeader, &QToolButton::clicked, this, [this] {
+        runSectionExpanded_ = !runSectionExpanded_;
+        updateWelcomeSections();
+    });
     layout->addWidget(welcome, 1);
     welcomeDivider_ = new QWidget(this);
     welcomeDivider_->setObjectName("debugWelcomeDivider");
     welcomeDivider_->setFixedHeight(1);
     layout->addWidget(welcomeDivider_);
     inspector_ = new DebugInspectorWidget(session_, this);
+    connect(inspector_, &DebugInspectorWidget::breakpointRowsAvailable, this,
+            &RunDebugPanel::updateWelcomeSections);
     layout->addWidget(inspector_, 1);
+    layout->addStretch();
     runProcess_ = new QProcess(this);
     connect(debugButton_, &QToolButton::clicked, this, &RunDebugPanel::startDebugging);
     connect(welcomeButton, &QPushButton::clicked, this, &RunDebugPanel::startDebugging);
-    connect(welcomePrompt_, &QLabel::linkActivated, this, &RunDebugPanel::openFileRequested);
+    connect(welcomePrompt, &QLabel::linkActivated, this, &RunDebugPanel::openFileRequested);
     connect(guidance, &QLabel::linkActivated, this, &RunDebugPanel::requestConfiguration);
     connect(configureButton_, &QToolButton::clicked, this,
             [this] { emit configurationRequested(); });
@@ -290,10 +296,10 @@ QWidget* RunDebugPanel::takeTitleActions() {
     return toolbar_;
 }
 bool RunDebugPanel::hasConfigurations() const { return !configurations_.isEmpty(); }
-void RunDebugPanel::setActiveFile(const QString& path) {
-    activeFile_ = path;
-    welcomePrompt_->setVisible(activeFile_.isEmpty() || !supportsBreakpoints(activeFile_));
+QString RunDebugPanel::sidebarTitle() const {
+    return singleRunSection_ ? tr("Run And Debug: Run") : tr("Run and Debug");
 }
+void RunDebugPanel::setActiveFile(const QString& path) { activeFile_ = path; }
 bool RunDebugPanel::isPaused() const {
     return session_.state() == debug::DebugSession::State::Stopped;
 }
@@ -833,7 +839,7 @@ void RunDebugPanel::updateControls() {
     const bool launchControls = !active && !running && !startingTask;
     const bool showWelcome = launchControls && configurations_.isEmpty();
     welcome_->setVisible(showWelcome);
-    welcomeDivider_->setVisible(showWelcome);
+    updateWelcomeSections();
     inspector_->setInspectionVisible(!showWelcome);
     const bool toolbarAvailable = launchControls
                                       ? !configurations_.isEmpty()
@@ -861,5 +867,22 @@ void RunDebugPanel::updateControls() {
     for (auto* button : {stepOverButton_, stepIntoButton_, stepOutButton_})
         button->setEnabled(paused);
     stopButton_->setEnabled(state != debug::DebugSession::State::Terminating);
+}
+void RunDebugPanel::updateWelcomeSections() {
+    const bool showWelcome = !welcome_->isHidden();
+    const bool showRunHeader = showWelcome && inspector_->hasBreakpointRows();
+    const bool showBody = !showRunHeader || runSectionExpanded_;
+    welcomeHeader_->setVisible(showRunHeader);
+    welcomeDivider_->setVisible(showRunHeader);
+    welcomeBody_->setVisible(showBody);
+    welcome_->setSizePolicy(QSizePolicy::Preferred,
+                            showBody ? QSizePolicy::Preferred : QSizePolicy::Fixed);
+    setThemedIcon(welcomeHeader_,
+                  runSectionExpanded_ ? ":/icons/chevron-down.svg" : ":/icons/chevron-right.svg");
+    const bool singleRun = showWelcome && !showRunHeader;
+    if (singleRunSection_ != singleRun) {
+        singleRunSection_ = singleRun;
+        emit sidebarTitleChanged(sidebarTitle());
+    }
 }
 } // namespace litecode::ui

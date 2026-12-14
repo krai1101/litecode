@@ -476,10 +476,8 @@ EditorArea::EditorArea(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    connect(tabs_, &components::WorkbenchTabs::tabCloseRequested, this, [this](int index) {
-        if (const Page* page = pageAt(index))
-            emit documentCloseRequested(page->document->id());
-    });
+    connect(tabs_, &components::WorkbenchTabs::tabCloseRequested, this,
+            &EditorArea::requestTabClose);
     connect(tabs_, &components::WorkbenchTabs::currentChanged, this, [this](int index) {
         const auto* page = pageAt(index);
         {
@@ -592,14 +590,8 @@ void EditorArea::openAuxiliaryTab(const QString& key, const QString& title, QWid
         title);
     const auto actions =
         installEditorTabActions(*tabs_->tabBar(), index, tr("Close %1").arg(title), false);
-    connect(actions.close, &QToolButton::clicked, this, [this, content] {
-        const int index = tabs_->indexOf(content);
-        if (index >= 0)
-            tabs_->removeTab(index);
-        content->deleteLater();
-        if (!tabs_->count())
-            editorStack_->setCurrentWidget(welcomePage_);
-    });
+    connect(actions.close, &QToolButton::clicked, this,
+            [this, content] { requestTabClose(tabs_->indexOf(content)); });
     editorStack_->setCurrentWidget(tabs_);
     tabs_->setCurrentIndex(index);
 }
@@ -672,39 +664,45 @@ bool EditorArea::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void EditorArea::showTabContextMenu(int index, const QPoint& globalPosition) {
-    Page* selectedPage = pageAt(index);
-    if (selectedPage == nullptr)
+    const QPointer<QWidget> selectedTab = tabs_->widget(index);
+    if (!selectedTab)
         return;
 
+    const Page* selectedPage = pageAt(index);
+    const QString selectedPath = selectedPage ? selectedPage->document->filePath() : QString();
     tabs_->setCurrentIndex(index);
-    const core::DocumentId selectedId = selectedPage->document->id();
-    const QString selectedPath = selectedPage->document->filePath();
 
     components::Menu menu(tabs_->tabBar());
     QAction* close = menu.addAction(tr("Close"));
     close->setShortcut(QKeySequence::Close);
     QAction* closeOthers = menu.addAction(tr("Close Others"));
-    closeOthers->setEnabled(pages_.size() > 1);
+    closeOthers->setEnabled(tabs_->count() > 1);
     QAction* closeSaved = menu.addAction(tr("Close Saved"));
     closeSaved->setEnabled(std::any_of(pages_.cbegin(), pages_.cend(), [](const auto& page) {
         return !page->document->isModified();
     }));
     QAction* closeAll = menu.addAction(tr("Close All"));
 
-    menu.addSeparator();
-    QAction* copyPath = menu.addAction(tr("Copy Path"));
-    QAction* copyRelativePath = menu.addAction(tr("Copy Relative Path"));
+    QAction* copyPath = nullptr;
+    QAction* copyRelativePath = nullptr;
+    QAction* revealInExplorerView = nullptr;
+    QAction* revealInFileExplorer = nullptr;
     QString relativePath;
-    if (!workspaceRoot_.isEmpty()) {
-        relativePath = QDir(workspaceRoot_).relativeFilePath(selectedPath);
-        if (relativePath == QStringLiteral("..") || relativePath.startsWith(QStringLiteral("../")))
-            relativePath.clear();
+    if (!selectedPath.isEmpty()) {
+        menu.addSeparator();
+        copyPath = menu.addAction(tr("Copy Path"));
+        copyRelativePath = menu.addAction(tr("Copy Relative Path"));
+        if (!workspaceRoot_.isEmpty()) {
+            relativePath = QDir(workspaceRoot_).relativeFilePath(selectedPath);
+            if (relativePath == QStringLiteral("..") ||
+                relativePath.startsWith(QStringLiteral("../")))
+                relativePath.clear();
+        }
+        copyRelativePath->setEnabled(!relativePath.isEmpty());
+        menu.addSeparator();
+        revealInExplorerView = menu.addAction(tr("Reveal in Explorer View"));
+        revealInFileExplorer = menu.addAction(tr("Reveal in File Explorer"));
     }
-    copyRelativePath->setEnabled(!relativePath.isEmpty());
-
-    menu.addSeparator();
-    QAction* revealInExplorerView = menu.addAction(tr("Reveal in Explorer View"));
-    QAction* revealInFileExplorer = menu.addAction(tr("Reveal in File Explorer"));
 
     QAction* chosen = PopupPositioner::execMenuAt(menu, globalPosition, window());
     if (chosen == nullptr)
@@ -726,25 +724,23 @@ void EditorArea::showTabContextMenu(int index, const QPoint& globalPosition) {
         return;
     }
 
-    QVector<core::DocumentId> documentsToClose;
     if (chosen == close) {
-        documentsToClose.append(selectedId);
-    } else if (chosen == closeOthers) {
-        for (const auto& page : pages_) {
-            if (page->document->id() != selectedId)
-                documentsToClose.append(page->document->id());
-        }
-    } else if (chosen == closeSaved) {
-        for (const auto& page : pages_) {
-            if (!page->document->isModified())
-                documentsToClose.append(page->document->id());
-        }
-    } else if (chosen == closeAll) {
-        for (const auto& page : pages_)
-            documentsToClose.append(page->document->id());
+        requestTabClose(tabs_->indexOf(selectedTab));
+        return;
     }
-    for (const core::DocumentId documentId : documentsToClose)
-        emit documentCloseRequested(documentId);
+
+    QVector<QPointer<QWidget>> tabsToClose;
+    for (int tabIndex = 0; tabIndex < tabs_->count(); ++tabIndex) {
+        auto* tab = tabs_->widget(tabIndex);
+        const auto* page = pageAt(tabIndex);
+        if (chosen == closeAll || (chosen == closeOthers && tab != selectedTab) ||
+            (chosen == closeSaved && page && !page->document->isModified()))
+            tabsToClose.append(tab);
+    }
+    for (const auto& tab : tabsToClose) {
+        if (tab)
+            requestTabClose(tabs_->indexOf(tab));
+    }
 }
 
 void EditorArea::resizeEvent(QResizeEvent* event) {
@@ -2250,13 +2246,28 @@ void EditorArea::updateTabCloseButtons(int hoveredTab) {
     }
 }
 
+void EditorArea::requestTabClose(int index) {
+    if (const auto* page = pageAt(index))
+        emit documentCloseRequested(page->document->id());
+    else
+        closePage(index);
+}
+
 bool EditorArea::closePage(int index) {
+    QWidget* widget = tabs_->widget(index);
+    if (!widget)
+        return true;
+
     Page* page = pageAt(index);
     if (!page) {
+        tabs_->removeTab(index);
+        updateTabOverflowScrollBar();
+        widget->deleteLater();
+        if (!tabs_->count())
+            editorStack_->setCurrentWidget(welcomePage_);
         return true;
     }
 
-    QWidget* widget = tabs_->widget(index);
     const core::DocumentId documentId = page->document->id();
     const QString closedPath = page->document->filePath();
     const qint64 finalVersion = page->document->version();

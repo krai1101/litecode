@@ -92,6 +92,9 @@ workload, then run:
 .\run-litecode.cmd
 ```
 
+`run-litecode.cmd` starts the most recent local Release build. Run the build
+command again after changing source files.
+
 The Qt installer script downloads the required open-source archives directly
 from Qt's public repository; it does not require a Qt account or credentials.
 

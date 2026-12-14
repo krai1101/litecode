@@ -11,14 +11,37 @@ using namespace litecode::extensions;
 class ExtensionInstallTests final : public QObject {
     Q_OBJECT
   private slots:
+#ifndef Q_OS_MACOS
+    void discoversBuiltBundlesFromLocalAppDirectory() {
+        QTemporaryDir build;
+        QVERIFY(build.isValid());
+        QDir root(build.path());
+        QVERIFY(root.mkpath("src/app"));
+        QVERIFY(root.mkpath("src/extensions"));
+        QVERIFY(root.mkpath("extension-packages"));
+        const auto app = root.filePath("src/app");
+        QFile stagedMarker(root.filePath("src/extensions/bundled-extensions.marker"));
+        QVERIFY(stagedMarker.open(QIODevice::WriteOnly));
+        stagedMarker.close();
+        QCOMPARE(bundledExtensionDirectory(app), root.filePath("src/extensions"));
+
+        QFile builtMarker(root.filePath("extension-packages/bundled-extensions.marker"));
+        QVERIFY(builtMarker.open(QIODevice::WriteOnly));
+        builtMarker.close();
+        QCOMPARE(bundledExtensionDirectory(app), root.filePath("extension-packages"));
+    }
+#endif
     void bundledUpdatePreservesUserState_data() {
         QTest::addColumn<int>("userState");
-        QTest::newRow("default") << -1;
-        QTest::newRow("disabled") << 0;
-        QTest::newRow("enabled") << 1;
+        QTest::addColumn<bool>("hasReceipt");
+        QTest::newRow("default") << -1 << true;
+        QTest::newRow("disabled") << 0 << true;
+        QTest::newRow("enabled") << 1 << true;
+        QTest::newRow("legacy-trusted-install") << 1 << false;
     }
     void bundledUpdatePreservesUserState() {
         QFETCH(int, userState);
+        QFETCH(bool, hasReceipt);
         QTemporaryDir packages, installed;
         QVERIFY(packages.isValid() && installed.isValid());
         QVERIFY(QDir().mkpath(packages.filePath("markdown")));
@@ -35,6 +58,9 @@ class ExtensionInstallTests final : public QObject {
             originalManager.discover();
             QVERIFY(originalManager.setEnabled("litecode.markdown", userState == 1));
         }
+        if (!hasReceipt)
+            QVERIFY(
+                QFile::remove(installed.filePath("litecode.markdown-1.0.0/.enabled-by-default")));
         QVERIFY(QFile::remove(source));
         QVERIFY(QFile::copy(LITECODE_BUNDLED_UPDATE_V2, source));
         const auto updated = installBundledExtensions(packages.path(), installed.path());

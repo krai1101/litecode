@@ -123,6 +123,7 @@ DebugInspectorWidget::DebugInspectorWidget(debug::DebugSession& session, QWidget
         if (breakpointSection) {
             breakpointHeader_ = bar;
             breakpointBody_ = body;
+            breakpointToggle_ = header;
         } else {
             inspectionSections_.append(section);
         }
@@ -130,13 +131,17 @@ DebugInspectorWidget::DebugInspectorWidget(debug::DebugSession& session, QWidget
         sections->setStretchFactor(sections->count() - 1, weight);
         connect(header, &QToolButton::clicked, this,
                 [this, header, body, section, bar, breakpointSection, open = true]() mutable {
+                    if (breakpointSection) {
+                        breakpointExpanded_ = breakpointBody_->isHidden();
+                        updateBreakpointHeight();
+                        return;
+                    }
                     open = !open;
                     body->setVisible(open);
                     section->setMaximumHeight(open ? QWIDGETSIZE_MAX : bar->sizeHint().height());
                     setThemedIcon(header,
                                   open ? ":/icons/chevron-down.svg" : ":/icons/chevron-right.svg");
-                    if (breakpointSection)
-                        updateBreakpointHeight();
+                    updateInspectionHeight();
                 });
     };
     variables_ = makeTree("debugVariables", true);
@@ -163,6 +168,7 @@ DebugInspectorWidget::DebugInspectorWidget(debug::DebugSession& session, QWidget
     addSection(tr("Watch"), watch_, 22, true);
     addSection(tr("Call Stack"), callStack_, 30);
     addSection(tr("Breakpoints"), breakpoints_, 20);
+    updateBreakpointHeight();
     sections->setSizes({280, 220, 300, 200});
 
     connect(&session_, &debug::DebugSession::inspectionReady, this,
@@ -284,6 +290,9 @@ void DebugInspectorWidget::setBreakpoints(const QMap<QString, QSet<int>>& breakp
     sourceBreakpoints_ = breakpoints;
     refreshBreakpointRows();
 }
+bool DebugInspectorWidget::hasBreakpointRows() const {
+    return breakpoints_->topLevelItemCount() > 0;
+}
 void DebugInspectorWidget::setInspectionVisible(bool visible) {
     if (inspectionVisible_ == visible)
         return;
@@ -300,15 +309,48 @@ void DebugInspectorWidget::setInspectionVisible(bool visible) {
 }
 
 void DebugInspectorWidget::updateBreakpointHeight() {
+    const int count = breakpoints_->topLevelItemCount();
+    const bool hasRows = count > 0;
+    const bool open = breakpointExpanded_;
+    const int headerHeight = breakpointHeader_->sizeHint().height();
+    auto* section = breakpointHeader_->parentWidget();
+    const bool availabilityChanged = section->isHidden() == hasRows;
+    section->setVisible(hasRows);
+    breakpointBody_->setVisible(open);
+    section->setMaximumHeight(open ? QWIDGETSIZE_MAX : headerHeight);
+    setThemedIcon(breakpointToggle_,
+                  open ? ":/icons/chevron-down.svg" : ":/icons/chevron-right.svg");
+    if (availabilityChanged)
+        emit breakpointRowsAvailable(hasRows);
     if (inspectionVisible_) {
-        setMinimumHeight(0);
-        setMaximumHeight(QWIDGETSIZE_MAX);
+        updateInspectionHeight();
         return;
     }
-    const int rows = breakpointBody_->isHidden() ? 0 : qMin(8, breakpoints_->topLevelItemCount());
     const int rowHeight =
         qMax(breakpoints_->fontMetrics().height(), breakpoints_->sizeHintForRow(0));
-    setFixedHeight(breakpointHeader_->sizeHint().height() + rows * rowHeight);
+    const int bodyHeight = open ? qMin(8, count) * rowHeight : 0;
+    setFixedHeight(hasRows ? headerHeight + bodyHeight : 0);
+}
+
+void DebugInspectorWidget::updateInspectionHeight() {
+    if (!inspectionVisible_)
+        return;
+    setMinimumHeight(0);
+    int height = 0;
+    int visibleSections = 0;
+    for (int index = 0; index < sections_->count(); ++index) {
+        const auto* section = sections_->widget(index);
+        if (section->isHidden())
+            continue;
+        const int sectionHeight = section->maximumHeight();
+        if (sectionHeight == QWIDGETSIZE_MAX) {
+            setMaximumHeight(QWIDGETSIZE_MAX);
+            return;
+        }
+        height += sectionHeight;
+        ++visibleSections;
+    }
+    setMaximumHeight(height + qMax(0, visibleSections - 1) * sections_->handleWidth());
 }
 
 void DebugInspectorWidget::refreshBreakpointRows() {

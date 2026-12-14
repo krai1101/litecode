@@ -62,6 +62,7 @@ class RunDebugPanel final : public components::SidebarView {
     bool hasBreakpoint(const QString& path, int line) const;
     QString outputText() const;
     QWidget* takeTitleActions();
+    QString sidebarTitle() const;
     bool hasConfigurations() const;
     void setActiveFile(const QString& path);
     bool isPaused() const;
@@ -77,6 +78,7 @@ class RunDebugPanel final : public components::SidebarView {
     void outputReset();
     void consoleAvailabilityChanged(bool available);
     void titleActionsAvailabilityChanged(bool available);
+    void sidebarTitleChanged(const QString& title);
     void configurationRequested();
     void openFileRequested();
     void openLocationRequested(const QString& path, int line);
@@ -104,6 +106,7 @@ class RunDebugPanel final : public components::SidebarView {
     void startPrepared(const QJsonObject& configuration, bool debug);
     void runPostTask();
     void updateControls();
+    void updateWelcomeSections();
     void releaseAdapter();
     QString workspace_;
     QString activeFile_;
@@ -145,8 +148,11 @@ class RunDebugPanel final : public components::SidebarView {
     QToolButton* stepOutButton_{};
     QToolButton* stopButton_{};
     QWidget* welcome_{};
+    QToolButton* welcomeHeader_{};
+    QWidget* welcomeBody_{};
+    bool singleRunSection_{};
+    bool runSectionExpanded_{true};
     QWidget* welcomeDivider_{};
-    QLabel* welcomePrompt_{};
     DebugInspectorWidget* inspector_{};
     QMap<QString, QSet<int>> breakpoints_;
     std::optional<QSet<QString>> breakpointLanguages_;

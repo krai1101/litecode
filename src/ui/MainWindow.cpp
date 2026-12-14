@@ -1508,9 +1508,10 @@ void MainWindow::registerSidebarContainers() {
         if (actions[index]->actionGroup())
             actions[index]->actionGroup()->removeAction(actions[index]);
         disconnect(actions[index], &QAction::triggered, this, nullptr);
+        const auto* runPanel = qobject_cast<RunDebugPanel*>(page);
         sidebars_->addContainer(
-            builtInSidebarId(index), titles[index], page, actions[index],
-            SidebarService::Location::Primary,
+            builtInSidebarId(index), runPanel ? runPanel->sidebarTitle() : titles[index], page,
+            actions[index], SidebarService::Location::Primary,
             index == static_cast<int>(SidebarView::Search)     ? searchHeaderActions_
             : index == static_cast<int>(SidebarView::RunDebug) ? runDebugHeaderActions_
                                                                : nullptr);
@@ -2202,6 +2203,10 @@ void MainWindow::buildRunDebug() {
         runDebugHeaderActions_->setVisible(
             available &&
             sidebars_->containerVisible(builtInSidebarId(static_cast<int>(SidebarView::RunDebug))));
+    });
+    connect(panel, &RunDebugPanel::sidebarTitleChanged, this, [this](const QString& title) {
+        sidebars_->setContainerTitle(builtInSidebarId(static_cast<int>(SidebarView::RunDebug)),
+                                     title);
     });
     connect(panel, &RunDebugPanel::configurationRequested, this, [this, configurationPicker] {
         if (configurationPicker)

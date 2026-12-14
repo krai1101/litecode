@@ -2485,7 +2485,7 @@ class NativeViewTests final : public QObject {
     void extensionDetailsUsesSelectionCursorAndEditorCodeFont() {
         QTemporaryDir extensions;
         QVERIFY(extensions.isValid());
-        const QDir package(extensions.filePath("litecode.codex-1.0.0"));
+        const QDir package(extensions.filePath("litecode.codex-1.0.1"));
         QVERIFY(QDir().mkpath(package.path()));
         const QString plugin = LITECODE_CODEX_PLUGIN;
         QVERIFY(QFile::copy(plugin, package.filePath(QFileInfo(plugin).fileName())));
@@ -2560,7 +2560,7 @@ class NativeViewTests final : public QObject {
         QVERIFY(workspace.isValid());
         const auto plugin =
             qEnvironmentVariable("LITECODE_NATIVE_VIEW_TEST_PLUGIN", LITECODE_CODEX_PLUGIN);
-        const QDir package(extensions.filePath("litecode.codex-1.0.0"));
+        const QDir package(extensions.filePath("litecode.codex-1.0.1"));
         QVERIFY(QDir().mkpath(package.filePath("runtime/bin")));
         QVERIFY(QFile::copy(plugin, package.filePath(QFileInfo(plugin).fileName())));
         const auto icon = QFileInfo(plugin).dir().filePath("codex.svg");
