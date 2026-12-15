@@ -233,18 +233,14 @@ void ExplorerTreeView::drawBranches(QPainter* painter, const QRect& rect,
 
 void ExplorerTreeView::drawRow(QPainter* painter, const QStyleOptionViewItem& option,
                                const QModelIndex& index) const {
-    QColor rowBackground;
     const bool dark = qApp->property("litecodeDarkTheme").toBool();
     const ThemeTokens theme = Theme::tokens(dark);
-    const bool temporary = files_.isTemporaryEntry(index);
-    if (!temporary && (selectionModel()->isSelected(index) || dropFolder_ == index)) {
-        rowBackground = theme.listSelectionBackground;
-    } else if (!temporary && hoveredIndex_ == index) {
-        rowBackground = theme.listHoverBackground;
+    if (!files_.isTemporaryEntry(index)) {
+        components::paintTreeRowState(
+            *painter, QRect(0, option.rect.y(), contentRightEdge() + 1, option.rect.height()),
+            theme, selectionModel()->isSelected(index) || dropFolder_ == index,
+            hoveredIndex_ == index);
     }
-    components::paintTreeRowHighlight(
-        *painter, QRect(0, option.rect.y(), contentRightEdge() + 1, option.rect.height()),
-        rowBackground);
 
     QRect itemRect = visualRect(index);
     itemRect.setTop(option.rect.top());

@@ -1,4 +1,5 @@
 #include "ui/components/TreeDisclosure.h"
+#include "ui/Theme.h"
 #include "ui/ThemedIcon.h"
 #include "ui/components/ComponentTokens.h"
 #include <QMouseEvent>
@@ -77,10 +78,22 @@ void paintTreeRowHighlight(QPainter& painter, const QRect& row, const QColor& co
     painter.restore();
 }
 
+void paintTreeRowState(QPainter& painter, const QRect& row, const ThemeTokens& theme, bool selected,
+                       bool hovered) {
+    if (selected || hovered)
+        paintTreeRowHighlight(painter, row,
+                              selected ? theme.listSelectionBackground : theme.listHoverBackground);
+}
+
 void paintTreeDisclosure(QPainter& painter, const QRect& branch, bool expanded, bool dark) {
-    constexpr int extent = 16;
+    static const QIcon lightCollapsed = themedIcon(":/icons/chevron-right.svg", false);
+    static const QIcon lightExpanded = themedIcon(":/icons/chevron-down.svg", false);
+    static const QIcon darkCollapsed = themedIcon(":/icons/chevron-right.svg", true);
+    static const QIcon darkExpanded = themedIcon(":/icons/chevron-down.svg", true);
+    constexpr int extent = ComponentMetrics{}.treeDisclosureSize;
     const QRect iconRect(branch.right() - extent, branch.center().y() - extent / 2, extent, extent);
-    themedIcon(expanded ? ":/icons/chevron-down.svg" : ":/icons/chevron-right.svg", dark)
-        .paint(&painter, iconRect, Qt::AlignCenter);
+    const QIcon& collapsedIcon = dark ? darkCollapsed : lightCollapsed;
+    const QIcon& expandedIcon = dark ? darkExpanded : lightExpanded;
+    (expanded ? expandedIcon : collapsedIcon).paint(&painter, iconRect, Qt::AlignCenter);
 }
 } // namespace litecode::ui::components

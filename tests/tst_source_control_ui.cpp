@@ -39,6 +39,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QPersistentModelIndex>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -1476,6 +1477,52 @@ class SourceControlUiTests : public QObject {
         QTRY_COMPARE(diff->hunks().size(), 1);
         QCOMPARE(diff->hunks()[0].originalCount, 0);
         QCOMPARE(diff->hunks()[0].modifiedCount, 1);
+    }
+    void refreshKeepsUnchangedSourceControlRowsAndSelection() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is required.");
+        QTemporaryDir repository;
+        QVERIFY(repository.isValid());
+        QProcess init;
+        init.setWorkingDirectory(repository.path());
+        init.start("git", {"init", "-q"});
+        QVERIFY(init.waitForFinished(10000));
+        QCOMPARE(init.exitCode(), 0);
+        for (const auto& path : {"a.txt", "b.txt"}) {
+            QFile file(repository.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+
+        ui::SourceControlPanel panel;
+        auto* git = panel.findChild<workspace::GitService*>();
+        auto* tree = panel.findChild<QTreeWidget*>("gitChanges");
+        QVERIFY(git);
+        QVERIFY(tree);
+        panel.setWorkspace(repository.path());
+        QTRY_VERIFY(!git->busy() && git->status().changes.size() == 2);
+        auto* working = tree->topLevelItem(1);
+        auto* retained = working->child(1);
+        QVERIFY(retained);
+        QCOMPARE(retained->text(0), QStringLiteral("b.txt"));
+        tree->setCurrentItem(retained);
+        const QPersistentModelIndex selected(tree->currentIndex());
+        working->setExpanded(false);
+
+        git->stage({QStringLiteral("a.txt")});
+        QTRY_COMPARE(tree->topLevelItem(0)->childCount(), 1);
+        QCOMPARE(working->childCount(), 1);
+        QVERIFY(selected.isValid());
+        QCOMPARE(tree->currentIndex(), QModelIndex(selected));
+        QCOMPARE(tree->selectedItems(), QList<QTreeWidgetItem*>{retained});
+        QVERIFY(!working->isExpanded());
+
+        QTRY_VERIFY(!git->busy());
+        git->unstage({QStringLiteral("a.txt")});
+        QTRY_COMPARE(working->childCount(), 2);
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 0);
+        QCOMPARE(tree->currentIndex(), QModelIndex(selected));
+        QCOMPARE(working->child(1), retained);
+        QVERIFY(!working->isExpanded());
     }
     void refreshedDiffReplacesExistingTab() {
         ui::EditorArea editor;

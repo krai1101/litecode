@@ -13,6 +13,11 @@ struct ComponentMetrics final {
     int controlHeight{30};
     int compactControlHeight{24};
     int listRowHeight{24};
+    int compactListRowHeight{22};
+    int treeDisclosureSize{16};
+    int treeIndentation{16};
+    int treeGuideIndentation{18};
+    int listHighlightInset{4};
     int radiusSmall{4};
     int radiusMedium{6};
     int spacingSmall{4};

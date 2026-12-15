@@ -2,6 +2,7 @@
 #include "debug/DebugSession.h"
 #include "ui/Theme.h"
 #include "ui/ThemedIcon.h"
+#include "ui/components/ComponentTokens.h"
 #include "ui/components/Controls.h"
 #include "ui/components/ElidingLabel.h"
 #include "ui/components/TreeDisclosure.h"
@@ -146,7 +147,7 @@ DebugInspectorWidget::DebugInspectorWidget(debug::DebugSession& session, QWidget
     };
     variables_ = makeTree("debugVariables", true);
     variables_->setColumnCount(1);
-    variables_->setIndentation(16);
+    variables_->setIndentation(components::ComponentMetrics{}.treeIndentation);
 
     watch_ = makeTree("debugWatch", true);
     callStack_ = makeTree("debugCallStack", true);

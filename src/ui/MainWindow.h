@@ -146,6 +146,7 @@ class MainWindow final : public QMainWindow {
     void showExplorerEdit(const ExplorerEditRequest& request);
     void hideExplorerCreateRow();
     void updateExplorerExclusions();
+    void updateExplorerExclusionRows(const QModelIndex& parent, bool recursive);
     void saveCurrentFile();
     void saveCurrentFileAs();
     void showEncodingMenu();

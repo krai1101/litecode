@@ -983,7 +983,7 @@ void MainWindow::buildWorkspaceDock() {
     fileTree_->setObjectName(QStringLiteral("fileTree"));
     fileTree_->setAccessibleName(tr("Workspace files"));
     fileTree_->setIconSize(QSize(18, 18));
-    fileTree_->setIndentation(16);
+    fileTree_->setIndentation(components::ComponentMetrics{}.treeIndentation);
     fileTree_->setHeaderHidden(true);
     fileTree_->setAnimated(false);
     fileTree_->setMouseTracking(true);
@@ -1093,7 +1093,18 @@ void MainWindow::buildWorkspaceDock() {
             &ExplorerController::requestRefresh);
     connect(collapse, &QToolButton::clicked, fileTree_, &QTreeView::collapseAll);
     connect(fileSystemModel_, &ExplorerFileSystemModel::directoryLoaded, this,
-            [this](const QString&) { updateExplorerExclusions(); });
+            [this](const QString& path) {
+                const auto root = fileTree_->rootIndex();
+                if (!root.isValid())
+                    return;
+                const auto directory = fileSystemModel_->index(path);
+                for (auto ancestor = directory; ancestor.isValid(); ancestor = ancestor.parent()) {
+                    if (ancestor == root) {
+                        updateExplorerExclusionRows(directory, false);
+                        return;
+                    }
+                }
+            });
     connect(explorerController_, &ExplorerController::workspaceRootChanged, workbenchController_,
             &WorkbenchController::setWorkspacePath);
     connect(explorerController_, &ExplorerController::refreshRequested, this,
@@ -1296,6 +1307,8 @@ void MainWindow::buildWorkspaceDock() {
     searchResults_->setMouseTracking(true);
     searchResults_->viewport()->setMouseTracking(true);
     searchResults_->setUniformItemSizes(false);
+    searchResults_->setLayoutMode(QListView::Batched);
+    searchResults_->setBatchSize(64);
     searchResults_->setWordWrap(true);
     searchResults_->setResizeMode(QListView::Adjust);
     searchResults_->setItemDelegate(
@@ -3418,22 +3431,26 @@ void MainWindow::updateExplorerExclusions() {
     if (!fileSystemModel_ || !fileTree_ || !workbenchController_->hasWorkspace()) {
         return;
     }
+    updateExplorerExclusionRows(fileTree_->rootIndex(), true);
+}
+
+void MainWindow::updateExplorerExclusionRows(const QModelIndex& parent, bool recursive) {
     static const QSet<QString> generatedNames{QStringLiteral(".git"), QStringLiteral(".cache"),
                                               QStringLiteral("build"), QStringLiteral("out"),
                                               QStringLiteral("node_modules")};
-    std::function<void(const QModelIndex&)> update = [&](const QModelIndex& parent) {
-        for (int row = 0; row < fileSystemModel_->rowCount(parent); ++row) {
-            const QModelIndex index = fileSystemModel_->index(row, 0, parent);
-            const QFileInfo info = fileSystemModel_->fileInfo(index);
-            const bool hidden = !showGeneratedFolders_ && info.isDir() &&
-                                generatedNames.contains(info.fileName().toLower());
+    const int rows = fileSystemModel_->rowCount(parent);
+    for (int row = 0; row < rows; ++row) {
+        const auto index = fileSystemModel_->index(row, 0, parent);
+        if (fileSystemModel_->isTemporaryEntry(index))
+            continue;
+        const bool directory = fileSystemModel_->isDir(index);
+        const bool hidden = directory && !showGeneratedFolders_ &&
+                            generatedNames.contains(index.data().toString().toLower());
+        if (fileTree_->isRowHidden(row, parent) != hidden)
             fileTree_->setRowHidden(row, parent, hidden);
-            if (!hidden && info.isDir()) {
-                update(index);
-            }
-        }
-    };
-    update(fileTree_->rootIndex());
+        if (recursive && directory && !hidden)
+            updateExplorerExclusionRows(index, true);
+    }
 }
 
 void MainWindow::saveCurrentFile() {
