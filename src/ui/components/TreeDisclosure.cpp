@@ -23,14 +23,17 @@ class TreeDisclosure final : public QObject {
 
   protected:
     bool eventFilter(QObject*, QEvent* event) override {
-        if (event->type() != QEvent::MouseButtonPress &&
-            event->type() != QEvent::MouseButtonRelease)
+        // Qt sends the second press of a fast pair as MouseButtonDblClick.
+        // Row disclosure still toggles once per click.
+        const bool press = event->type() == QEvent::MouseButtonPress ||
+                           event->type() == QEvent::MouseButtonDblClick;
+        if (!press && event->type() != QEvent::MouseButtonRelease)
             return false;
         const auto* mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() != Qt::LeftButton)
             return false;
         const auto row = tree_.indexAt(mouse->position().toPoint()).siblingAtColumn(0);
-        if (event->type() == QEvent::MouseButtonPress) {
+        if (press) {
             if (preserveSelection_ &&
                 mouse->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier)) {
                 pressed_ = QPersistentModelIndex{};

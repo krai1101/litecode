@@ -3,6 +3,7 @@
 #include "editor/DocumentSession.h"
 #include "ui/EditorArea.h"
 #include "ui/MainWindow.h"
+#include "ui/components/TreeDisclosure.h"
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/controllers/EditorSessionController.h"
 #include "ui/controllers/ExplorerController.h"
@@ -64,6 +65,7 @@ class ExplorerModelTest final : public QObject {
     void saveAsRejectsPathOpenInAnotherTab();
     void gitDecorationsColorFilesAndPropagateToFolders();
     void modifiedClicksSelectWithoutOpeningFiles();
+    void rapidFolderClicksToggleDisclosure();
     void clipboardShortcutsTransferMultipleSelectedFiles();
     void externalDropTargetsFolderAndCopiesFiles();
     void movingSelectedEntriesRebindsOpenDocuments();
@@ -83,6 +85,33 @@ QModelIndex startLoadingRoot(ExplorerFileSystemModel& model, const QString& path
 }
 
 } // namespace
+
+void ExplorerModelTest::rapidFolderClicksToggleDisclosure() {
+    QTemporaryDir workspace;
+    QVERIFY(workspace.isValid());
+    QVERIFY(QDir().mkpath(workspace.filePath("folder")));
+    createFile(workspace.filePath("folder/child.txt"));
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    litecode::ui::components::enableTreeRowDisclosure(
+        tree, [&model](const QModelIndex& index) { return model.isDir(index); }, true);
+    tree.setRootIndex(startLoadingRoot(model, workspace.path()));
+    tree.resize(360, 240);
+    tree.show();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 1);
+    const auto folder = model.index(workspace.filePath("folder"));
+    QTRY_VERIFY(tree.visualRect(folder).isValid());
+
+    const auto row = tree.visualRect(folder);
+    for (const QPoint point : {row.center(), QPoint(row.left() - 8, row.center().y())}) {
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, point);
+        QTRY_VERIFY(tree.isExpanded(folder));
+        // Qt delivers the next press on the same spot as a double-click event.
+        QTest::mouseDClick(tree.viewport(), Qt::LeftButton, {}, point);
+        QTest::mouseRelease(tree.viewport(), Qt::LeftButton, {}, point);
+        QTRY_VERIFY(!tree.isExpanded(folder));
+    }
+}
 
 void ExplorerModelTest::modifiedClicksSelectWithoutOpeningFiles() {
     QTemporaryDir workspace;
