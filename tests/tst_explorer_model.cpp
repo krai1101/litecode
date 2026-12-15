@@ -18,6 +18,7 @@
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -66,6 +67,7 @@ class ExplorerModelTest final : public QObject {
     void gitDecorationsColorFilesAndPropagateToFolders();
     void modifiedClicksSelectWithoutOpeningFiles();
     void rapidFolderClicksToggleDisclosure();
+    void queuedFolderClicksToggleDisclosure();
     void clipboardShortcutsTransferMultipleSelectedFiles();
     void externalDropTargetsFolderAndCopiesFiles();
     void movingSelectedEntriesRebindsOpenDocuments();
@@ -110,6 +112,45 @@ void ExplorerModelTest::rapidFolderClicksToggleDisclosure() {
         QTest::mouseDClick(tree.viewport(), Qt::LeftButton, {}, point);
         QTest::mouseRelease(tree.viewport(), Qt::LeftButton, {}, point);
         QTRY_VERIFY(!tree.isExpanded(folder));
+    }
+}
+
+void ExplorerModelTest::queuedFolderClicksToggleDisclosure() {
+    QTemporaryDir workspace;
+    QVERIFY(workspace.isValid());
+    QVERIFY(QDir().mkpath(workspace.filePath("folder")));
+    createFile(workspace.filePath("folder/child.txt"));
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    litecode::ui::components::enableTreeRowDisclosure(
+        tree, [&model](const QModelIndex& index) { return model.isDir(index); }, true);
+    tree.setRootIndex(startLoadingRoot(model, workspace.path()));
+    tree.resize(360, 240);
+    tree.show();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 1);
+    const QPersistentModelIndex folder(model.index(workspace.filePath("folder")));
+    QTRY_VERIFY(tree.visualRect(folder).isValid());
+    auto* viewport = tree.viewport();
+    const auto sendClick = [&](QPoint point, QEvent::Type pressType) {
+        const QPoint global = viewport->mapToGlobal(point);
+        QMouseEvent press(pressType, point, global, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, point, global, Qt::LeftButton, {}, {});
+        QApplication::sendEvent(viewport, &press);
+        QApplication::sendEvent(viewport, &release);
+    };
+
+    QSignalSpy opened(&tree, &QTreeView::expanded);
+    QSignalSpy closed(&tree, &QTreeView::collapsed);
+    const QRect row = tree.visualRect(folder);
+    for (const QPoint point : {row.center(), QPoint(row.left() - 8, row.center().y())}) {
+        opened.clear();
+        closed.clear();
+        // Both click pairs arrive before Qt can run any queued work.
+        sendClick(point, QEvent::MouseButtonPress);
+        sendClick(point, QEvent::MouseButtonDblClick);
+        QTRY_COMPARE(opened.size(), 1);
+        QTRY_COMPARE(closed.size(), 1);
+        QVERIFY(!tree.isExpanded(folder));
     }
 }
 

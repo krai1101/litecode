@@ -19,6 +19,8 @@ class TreeDisclosure final : public QObject {
           preserveSelection_(preserveSelection) {
         tree_.setExpandsOnDoubleClick(false);
         tree_.viewport()->installEventFilter(this);
+        toggleTimer_.setSingleShot(true);
+        connect(&toggleTimer_, &QTimer::timeout, this, &TreeDisclosure::applyPendingToggle);
     }
 
   protected:
@@ -32,6 +34,11 @@ class TreeDisclosure final : public QObject {
         const auto* mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() != Qt::LeftButton)
             return false;
+        // A new press can arrive before the previous release's timer.
+        if (press && toggleTimer_.isActive()) {
+            toggleTimer_.stop();
+            applyPendingToggle();
+        }
         const auto row = tree_.indexAt(mouse->position().toPoint()).siblingAtColumn(0);
         if (press) {
             if (preserveSelection_ &&
@@ -46,20 +53,28 @@ class TreeDisclosure final : public QObject {
             if (pressed.isValid() && row == pressed && expandable_(row)) {
                 // Qt handles its native chevron first. Apply the row action
                 // only when that click did not already change the branch.
-                QTimer::singleShot(0, this, [this, pressed, expanded = expandedAtPress_] {
-                    if (pressed.isValid() && tree_.isExpanded(pressed) == expanded)
-                        tree_.setExpanded(pressed, !expanded);
-                });
+                pending_ = pressed;
+                pendingExpanded_ = expandedAtPress_;
+                toggleTimer_.start(0);
             }
         }
         return false;
     }
 
   private:
+    void applyPendingToggle() {
+        const auto index = std::exchange(pending_, {});
+        if (index.isValid() && tree_.isExpanded(index) == pendingExpanded_)
+            tree_.setExpanded(index, !pendingExpanded_);
+    }
+
     QTreeView& tree_;
     std::function<bool(const QModelIndex&)> expandable_;
     QPersistentModelIndex pressed_;
+    QPersistentModelIndex pending_;
+    QTimer toggleTimer_;
     bool expandedAtPress_{};
+    bool pendingExpanded_{};
     bool preserveSelection_{};
 };
 } // namespace
