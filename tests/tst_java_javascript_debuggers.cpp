@@ -34,6 +34,9 @@ class PackagedDebuggerTests final : public QObject {
         QTemporaryDir workspace;
         QVERIFY(workspace.isValid());
         const QString file = workspace.filePath("example.js");
+        QFile source(file);
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        source.close();
         ui::RunDebugPanel panel;
         panel.resize(340, 600);
         panel.setWorkspace(workspace.path());

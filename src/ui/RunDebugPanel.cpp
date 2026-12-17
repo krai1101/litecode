@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -158,6 +159,9 @@ RunDebugPanel::RunDebugPanel(QWidget* parent, core::SettingsService* settings)
     welcomeDivider_->setFixedHeight(1);
     layout->addWidget(welcomeDivider_);
     inspector_ = new DebugInspectorWidget(session_, this);
+    breakpointWatcher_ = new QFileSystemWatcher(this);
+    connect(breakpointWatcher_, &QFileSystemWatcher::directoryChanged, this,
+            [this] { refreshBreakpoints(true); });
     connect(inspector_, &DebugInspectorWidget::breakpointRowsAvailable, this,
             &RunDebugPanel::updateWelcomeSections);
     layout->addWidget(inspector_, 1);
@@ -640,15 +644,6 @@ void RunDebugPanel::startPrepared(const QJsonObject& prepared, bool debug) {
                                                  : fileName);
     const QString type = configuration.value("type").toString();
     const QString request = configuration.value("request").toString();
-    for (auto it = breakpoints_.cbegin();
-         !configuration.value("noDebug").toBool() && it != breakpoints_.cend(); ++it) {
-        if (!supportsBreakpoints(it.key()))
-            continue;
-        QJsonArray lines;
-        for (int line : it.value())
-            lines.append(QJsonObject{{"line", line}});
-        session_.setBreakpoints(it.key(), lines);
-    }
     bool started = false;
     if (const auto* executable = std::get_if<extensions::DebugAdapterExecutable>(&*descriptor)) {
         debug::AdapterProcess adapter;
@@ -799,10 +794,6 @@ void RunDebugPanel::toggleBreakpoint(const QString& path, int line) {
     refreshBreakpoints();
     if (settings_)
         settings_->saveDebugBreakpoints(workspace_, breakpoints_);
-    QJsonArray points;
-    for (int current : breakpoints_.value(QDir::cleanPath(path)))
-        points.append(QJsonObject{{"line", current}});
-    session_.setBreakpoints(QDir::cleanPath(path), points);
 }
 bool RunDebugPanel::hasBreakpoint(const QString& path, int line) const {
     return breakpoints_.value(QDir::cleanPath(path)).contains(line);
@@ -816,15 +807,54 @@ void RunDebugPanel::setBreakpointLanguages(const QSet<QString>& languages) {
     setActiveFile(activeFile_);
     refreshBreakpoints();
 }
-void RunDebugPanel::refreshBreakpoints() {
-    auto visible = breakpoints_;
-    for (auto it = visible.begin(); it != visible.end();)
+void RunDebugPanel::refreshBreakpoints(bool onlyWhenChanged) {
+    QMap<QString, QSet<int>> visible;
+    QSet<QString> directories;
+    for (auto it = breakpoints_.cbegin(); it != breakpoints_.cend(); ++it) {
         if (!supportsBreakpoints(it.key()))
-            it = visible.erase(it);
-        else
-            ++it;
-    inspector_->setBreakpoints(visible);
-    emit breakpointsChanged(visible);
+            continue;
+        const QFileInfo file(it.key());
+        if (file.isFile())
+            visible.insert(it.key(), it.value());
+        // Watch the nearest existing directory so the row also returns when
+        // a checkout or undo restores the file and its parent directories.
+        QString parent = file.absolutePath();
+        for (;;) {
+            if (QFileInfo(parent).isDir()) {
+                directories.insert(parent);
+                break;
+            }
+            const QString ancestor = QFileInfo(parent).absolutePath();
+            if (ancestor == parent)
+                break;
+            parent = ancestor;
+        }
+    }
+    const auto watched = breakpointWatcher_->directories();
+    const QSet<QString> previous(watched.cbegin(), watched.cend());
+    const auto removed = previous - directories;
+    const auto added = directories - previous;
+    if (!removed.isEmpty())
+        breakpointWatcher_->removePaths(removed.values());
+    if (!added.isEmpty())
+        breakpointWatcher_->addPaths(added.values());
+
+    if (onlyWhenChanged && visible == visibleBreakpoints_)
+        return;
+    const auto previousBreakpoints = std::exchange(visibleBreakpoints_, std::move(visible));
+    for (auto it = previousBreakpoints.cbegin(); it != previousBreakpoints.cend(); ++it)
+        if (!visibleBreakpoints_.contains(it.key()))
+            session_.setBreakpoints(it.key(), {});
+    for (auto it = visibleBreakpoints_.cbegin(); it != visibleBreakpoints_.cend(); ++it) {
+        if (previousBreakpoints.value(it.key()) == it.value())
+            continue;
+        QJsonArray points;
+        for (int line : it.value())
+            points.append(QJsonObject{{"line", line}});
+        session_.setBreakpoints(it.key(), points);
+    }
+    inspector_->setBreakpoints(visibleBreakpoints_);
+    emit breakpointsChanged(visibleBreakpoints_);
 }
 void RunDebugPanel::updateControls() {
     // The workbench may destroy the reparented title actions before this panel.

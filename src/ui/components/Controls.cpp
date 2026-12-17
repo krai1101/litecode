@@ -699,21 +699,27 @@ void ComboBox::paintEvent(QPaintEvent* event) {
                    isEnabled() ? QIcon::Normal : QIcon::Disabled);
         return;
     }
-    if ((currentText().contains('\n') || displayText() != currentText()) && !isEditable()) {
+    if (!isEditable()) {
         QStylePainter caption(this);
         QStyleOptionComboBox option;
         initStyleOption(&option);
+        const QString text = displayText();
+        const bool styledCaption = currentText().contains('\n') || text != currentText();
         const QColor selectedColor(itemColors_.value(currentIndex()));
-        if (selectedColor.isValid()) {
+        if (styledCaption && selectedColor.isValid()) {
             option.palette.setColor(QPalette::Text, selectedColor);
             option.palette.setColor(QPalette::ButtonText, selectedColor);
             option.palette.setColor(QPalette::WindowText, selectedColor);
         }
-        option.currentText = displayText();
-        // Prefer the icon to a partial caption on a compact toolbar.
-        if (!option.currentIcon.isNull() &&
-            width() < fontMetrics().horizontalAdvance(option.currentText) + 50)
-            option.currentText.clear();
+        const auto field = style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                   QStyle::SC_ComboBoxEditField, this);
+        const int iconSpace = option.currentIcon.isNull() ? 0 : option.iconSize.width() + 4;
+        const int available = qMax(0, field.width() - iconSpace - 4);
+        // Prefer the icon to a partial caption on compact icon-and-text controls.
+        option.currentText =
+            styledCaption && iconSpace && fontMetrics().horizontalAdvance(text) > available
+                ? QString{}
+                : fontMetrics().elidedText(text, Qt::ElideRight, available);
         caption.drawComplexControl(QStyle::CC_ComboBox, option);
         caption.drawControl(QStyle::CE_ComboBoxLabel, option);
     } else {

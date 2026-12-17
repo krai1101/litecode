@@ -1025,7 +1025,10 @@ class ExtensionDebugTests final : public QObject {
                     QVERIFY(requests.contains(id));
                     panel.completeDebugAdapterRequest(requests.value(id), descriptor, error);
                 });
-        panel.toggleBreakpoint(directory.filePath("sample.py"), 8);
+        QFile breakpointSource(directory.filePath("sample.py"));
+        QVERIFY(breakpointSource.open(QIODevice::WriteOnly));
+        breakpointSource.close();
+        panel.toggleBreakpoint(breakpointSource.fileName(), 8);
         QSignalSpy released(&panel, &ui::RunDebugPanel::debugAdapterReleased);
         if (transport.startsWith("inline-start-")) {
             QSignalSpy started(&manager, &extensions::ExtensionManager::commandResult);
