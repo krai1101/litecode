@@ -78,6 +78,7 @@ class ExplorerTreeView final : public QTreeView {
     QPersistentModelIndex dropFolder_;
     QTimer expandOnDrag_;
     bool selectingWithModifier_{};
+    bool inlineEditCancellationSent_{};
 };
 
 } // namespace litecode::ui

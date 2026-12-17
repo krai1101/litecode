@@ -101,7 +101,7 @@ ExplorerTreeView::ExplorerTreeView(ExplorerFileSystemModel& model, QWidget* pare
     connect(&model, &ExplorerFileSystemModel::temporaryEntryInvalidated, this, [this] {
         inlineEditIndex_ = QPersistentModelIndex{};
         inlineEditor_.clear();
-        emit inlineEditCancelled();
+        cancelInlineEditor();
         viewport()->update();
     });
 }
@@ -136,9 +136,9 @@ void ExplorerTreeView::beginRenameEditor(const QModelIndex& index, const QString
 void ExplorerTreeView::endInlineEditor() {
     const QModelIndex index = inlineEditIndex_;
     inlineEditIndex_ = QPersistentModelIndex{};
+    inlineEditor_.clear();
     if (index.isValid())
         closePersistentEditor(index);
-    inlineEditor_.clear();
     files_.removeTemporaryEntry();
     viewport()->update();
 }
@@ -170,6 +170,7 @@ QStringList ExplorerTreeView::selectedPaths() const {
 
 void ExplorerTreeView::registerInlineEditor(QLineEdit* editor) {
     inlineEditor_ = editor;
+    inlineEditCancellationSent_ = false;
     connect(editor, &QLineEdit::textChanged, this, [this](const QString& text) {
         if (files_.isTemporaryEntry(inlineEditIndex_))
             files_.setData(inlineEditIndex_, text, Qt::EditRole);
@@ -181,7 +182,12 @@ void ExplorerTreeView::acceptInlineEditor() {
         emit inlineEditAccepted(inlineEditor_->text().trimmed());
 }
 
-void ExplorerTreeView::cancelInlineEditor() { emit inlineEditCancelled(); }
+void ExplorerTreeView::cancelInlineEditor() {
+    if (inlineEditCancellationSent_)
+        return;
+    inlineEditCancellationSent_ = true;
+    emit inlineEditCancelled();
+}
 
 int ExplorerTreeView::contentRightEdge() const {
     const QScrollBar* scrollBar = verticalScrollBar();
