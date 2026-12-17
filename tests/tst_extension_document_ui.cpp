@@ -4,6 +4,8 @@
 #include "ui/extensions/VirtualDocumentUpdates.h"
 #include "ui/extensions/WorkbenchDocumentOpenService.h"
 #include "ui/extensions/WorkbenchWorkspaceEditService.h"
+#include <QByteArrayView>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -12,6 +14,30 @@
 #include <QtTest>
 
 using namespace litecode;
+namespace {
+QString replaceWatchedFile(const QString& path, QByteArrayView contents) {
+#ifdef Q_OS_WIN
+    const QDeadlineTimer deadline(1500);
+#endif
+    for (;;) {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(contents.data(), contents.size()) != contents.size())
+            return file.errorString();
+        if (file.commit())
+            return {};
+#ifdef Q_OS_WIN
+        // Qt's atomic rename can fail while a watcher-triggered read is in progress.
+        if (file.error() == QFileDevice::RenameError && !deadline.hasExpired()) {
+            QTest::qWait(25);
+            continue;
+        }
+#endif
+        return file.errorString();
+    }
+}
+} // namespace
+
 class ExtensionDocumentUiTests final : public QObject {
     Q_OBJECT
   private slots:
@@ -192,12 +218,8 @@ class ExtensionDocumentUiTests final : public QObject {
         const auto initialVersion = opened.result().version;
         QSignalSpy closed(&area, &ui::EditorArea::documentClosed);
         QVERIFY(!area.hasDocumentEditor(id));
-        {
-            QSaveFile file(path);
-            QVERIFY(file.open(QIODevice::WriteOnly));
-            QCOMPARE(file.write("replacement"), qint64(11));
-            QVERIFY(file.commit());
-        }
+        const auto replacementError = replaceWatchedFile(path, "replacement");
+        QVERIFY2(replacementError.isEmpty(), qPrintable(replacementError));
         QTRY_COMPARE(area.extensionDocumentSnapshot(id)->text, QString("replacement"));
         QVERIFY(area.extensionDocumentSnapshot(id)->version > initialVersion);
         QVERIFY(!area.extensionDocumentSnapshot(id)->dirty);
@@ -396,12 +418,8 @@ class ExtensionDocumentUiTests final : public QObject {
         QCOMPARE(result.at(1).value<QJsonValue>().toObject().value("text").toString(),
                  QString("disk original"));
         const auto diskId = area.documentModels().find(diskUri)->session().id();
-        {
-            QSaveFile file(diskPath);
-            QVERIFY(file.open(QIODevice::WriteOnly));
-            QCOMPARE(file.write("disk changed"), qint64(12));
-            QVERIFY(file.commit());
-        }
+        const auto replacementError = replaceWatchedFile(diskPath, "disk changed");
+        QVERIFY2(replacementError.isEmpty(), qPrintable(replacementError));
         QTRY_COMPARE(area.extensionDocumentSnapshot(diskId)->text, QString("disk changed"));
         // The host's cached open must see the propagated reload, not silently
         // re-read the file or construct a second TextDocument object.
