@@ -135,6 +135,7 @@ class TerminalPanelTest final : public QObject {
     void debugCommandAcceptsInteractiveInput();
     void cmdFullClearRemovesScrollback();
     void cmdClsClearsVisibleViewport();
+    void cmdResizePreservesEarlierOutput();
 #endif
 };
 
@@ -525,6 +526,55 @@ void TerminalPanelTest::cmdFullClearRemovesScrollback() {
 #endif
 
 #ifdef Q_OS_WIN
+void TerminalPanelTest::cmdResizePreservesEarlierOutput() {
+    QTemporaryDir workingDirectory;
+    QVERIFY(workingDirectory.isValid());
+    litecode::ui::TerminalView view;
+    view.resize(900, 210);
+    view.show();
+    QCoreApplication::processEvents();
+
+    litecode::terminal::TerminalSessionService sessions(
+        nullptr, [] { return std::make_unique<litecode::terminal::WindowsConPtyBackend>(); });
+    litecode::core::OperationId session;
+    QByteArray output;
+    connect(&sessions, &litecode::terminal::TerminalSessionService::outputReady, &view,
+            [&view, &output](litecode::core::OperationId, const QByteArray& bytes) {
+                output += bytes;
+                view.feed(bytes);
+            });
+    connect(&view, &litecode::ui::TerminalView::terminalSizeChanged, &sessions,
+            [&sessions, &session](const QSize& characters) {
+                sessions.resizeSession(session, characters);
+            });
+    connect(&sessions, &litecode::terminal::TerminalSessionService::sessionStarted, &view,
+            [&sessions, &view](litecode::core::OperationId id) {
+                sessions.resizeSession(id, view.terminalSize());
+            });
+    session = sessions.createSession("command-prompt", workingDirectory.path());
+    QTRY_VERIFY_WITH_TIMEOUT(view.plainText().contains(QStringLiteral("Microsoft Windows")),
+                             10'000);
+    QVERIFY(
+        sessions.sendInput(session, QByteArrayLiteral("for /L %i in (1,1,24) do @echo ROW-%i\r")));
+    QTRY_VERIFY_WITH_TIMEOUT(view.plainText().contains(QStringLiteral("ROW-24")), 10'000);
+    QTRY_VERIFY(view.engine()->historyLineCount() > 0);
+    QVERIFY(view.plainText().contains(QStringLiteral("ROW-1\n")));
+
+    output.clear();
+    view.resize(900, 680);
+    QTRY_VERIFY_WITH_TIMEOUT(output.contains(QByteArrayLiteral("\x1b[?25h")), 10'000);
+    QVERIFY(view.verticalScrollBar()->maximum() > 0);
+    const auto text = view.plainText();
+    for (int i = 1; i <= 24; ++i) {
+        const QString line = QStringLiteral("ROW-%1\n").arg(i);
+        QVERIFY2(text.count(line) == 1,
+                 qPrintable(line + text + QStringLiteral("\nPTY resize bytes: ") +
+                            QString::fromLatin1(output.toHex(' '))));
+    }
+    sessions.requestRemove(session);
+    QTRY_VERIFY(sessions.sessions().isEmpty());
+}
+
 void TerminalPanelTest::cmdClsClearsVisibleViewport() {
     QTemporaryDir workingDirectory;
     QVERIFY(workingDirectory.isValid());

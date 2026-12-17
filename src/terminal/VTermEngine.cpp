@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QChar>
+#include <QScopedValueRollback>
 
 #include <algorithm>
 #include <array>
@@ -176,7 +177,7 @@ struct VTermEngine::Private final {
 
     static int scrollbackPop(int count, VTermScreenCell* cells, void* user) {
         auto* self = static_cast<Private*>(user);
-        if (self->scrollback.empty())
+        if (!self->restoreScrollback || self->scrollback.empty())
             return 0;
         const auto line = std::move(self->scrollback.back());
         self->scrollback.pop_back();
@@ -203,6 +204,7 @@ struct VTermEngine::Private final {
     bool focusReporting{};
     std::deque<std::vector<VTermScreenCell>> scrollback;
     bool preserveScrollback{};
+    bool restoreScrollback{true};
     QString title;
     QString pendingTitle;
 };
@@ -238,11 +240,12 @@ void VTermEngine::archiveScreen() {
     emit updated();
 }
 
-void VTermEngine::resize(int rows, int columns) {
+void VTermEngine::resize(int rows, int columns, bool restoreScrollback) {
     rows = std::max(1, rows);
     columns = std::max(1, columns);
     if (rows == d_->rows && columns == d_->columns)
         return;
+    const QScopedValueRollback restore(d_->restoreScrollback, restoreScrollback);
     vterm_set_size(d_->terminal, rows, columns);
     vterm_screen_flush_damage(d_->screen);
 }
