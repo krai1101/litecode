@@ -1122,7 +1122,7 @@ void SourceControlPanel::render() {
     const int scroll = changes_->verticalScrollBar()->value();
     static_cast<ElidingLabel*>(summary_)->setFullText(
         findChild<QStackedWidget*>("scmViews")->currentIndex() == 1 ? tr("Graph")
-        : git_->repository().isEmpty() ? QString()
+        : git_->repository().isEmpty()                              ? QString()
                                        : QFileInfo(git_->repository()).fileName());
     summary_->setToolTip(git_->repository() + "\n" + git_->status().branch);
     // VS Code presents a welcome view in an opened non-repository folder, not
