@@ -181,7 +181,11 @@ DiffEditorWidget::DiffEditorWidget(const workspace::GitComparison& comparison, Q
     });
     scroll_ = new QScrollBar(Qt::Vertical, body);
     scroll_->setObjectName("diffVerticalScroll");
+    scroll_->setProperty("scrollbarActive", true);
+    scroll_->hide();
     bodyLayout->addWidget(scroll_);
+    connect(scroll_, &QScrollBar::rangeChanged, scroll_,
+            [bar = scroll_](int minimum, int maximum) { bar->setVisible(maximum > minimum); });
     connect(scroll_, &QScrollBar::valueChanged, this, &DiffEditorWidget::scrollTo);
     layout->addWidget(body, 1);
     findBar_ = new QWidget(this);

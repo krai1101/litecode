@@ -5,6 +5,7 @@
 #include "ui/Theme.h"
 #include "ui/components/WorkbenchTabs.h"
 #include <QFile>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -207,6 +208,38 @@ class DiffEditorTests : public QObject {
                  modified->mapToGlobal(QPoint(0, modified->diffLineY(120))).y());
         QCOMPARE(original->text(), data.original);
         QCOMPARE(modified->text(), data.modified);
+    }
+    void scrollThumbIsVisibleInBothDiffModes() {
+        const auto oldStyle = qApp->styleSheet();
+        const auto oldPalette = qApp->palette();
+        const auto oldTheme = qApp->property("litecodeDarkTheme");
+        const auto restoreTheme = qScopeGuard([&] {
+            qApp->setStyleSheet(oldStyle);
+            qApp->setPalette(oldPalette);
+            qApp->setProperty("litecodeDarkTheme", oldTheme);
+        });
+        ui::Theme::apply(*qApp, false);
+        workspace::GitComparison comparison;
+        comparison.path = comparison.originalPath = "long.txt";
+        for (int i = 0; i < 120; ++i) {
+            comparison.original += "old " + QByteArray::number(i) + '\n';
+            comparison.modified += "new " + QByteArray::number(i) + '\n';
+        }
+        ui::DiffEditorWidget view(comparison);
+        view.resize(800, 300);
+        view.show();
+        QTRY_VERIFY(!view.hunks().isEmpty());
+        auto* scroll = view.findChild<QScrollBar*>("diffVerticalScroll");
+        QVERIFY(scroll);
+        for (const bool inlineMode : {false, true}) {
+            view.setInlineMode(inlineMode);
+            QTRY_VERIFY(scroll->isVisible() && scroll->maximum() > 0);
+            scroll->setValue(0);
+            const QImage bar = scroll->grab().toImage();
+            const int x = bar.width() / 2;
+            QVERIFY(bar.pixelColor(x, bar.height() / 20) !=
+                    bar.pixelColor(x, bar.height() * 3 / 4));
+        }
     }
     void finalNewlineRevert() {
         workspace::GitComparison data;
