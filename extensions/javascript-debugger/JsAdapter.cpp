@@ -116,7 +116,8 @@ void JsAdapter::handleMessage(const QJsonObject& message) {
         pending_.append(initialize_);
         if (!starting_) {
             starting_ = true;
-            startup_.start(10000);
+            // Allow for a cold Node.js launch while staying within the 30-second DAP handshake.
+            startup_.start(25000);
             server_.start(node_, {entryPoint_, "0", "127.0.0.1"});
         }
         return;
