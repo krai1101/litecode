@@ -804,7 +804,13 @@ void TerminalView::updateTerminalGeometry() {
     if (requested == terminalSize())
         return;
     const bool wasAtBottom = verticalScrollBar()->value() == verticalScrollBar()->maximum();
+#ifdef Q_OS_WIN
+    // ConPTY redraws the live screen after a resize and would overwrite any
+    // scrollback that libvterm had moved into it.
+    engine_->resize(rows, columns, false);
+#else
     engine_->resize(rows, columns);
+#endif
     emit terminalSizeChanged(requested);
     updateScrollBar(!wasAtBottom);
 }

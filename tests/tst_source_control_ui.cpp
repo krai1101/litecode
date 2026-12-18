@@ -39,6 +39,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QPersistentModelIndex>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -148,11 +149,30 @@ class SourceControlUiTests : public QObject {
         window.resizeDocks({dock}, {170}, Qt::Horizontal);
         QTRY_VERIFY(dock->width() <= 172);
     }
+    void narrowDebugConfigurationPickerDoesNotClipCaption() {
+        ui::RunDebugPanel panel;
+        auto* picker = panel.findChild<QComboBox*>("debugConfigurationPicker");
+        QVERIFY(picker);
+        picker->clear();
+        picker->addItem(QStringLiteral("Reference debugger configuration"));
+        picker->setFixedWidth(28);
+        const auto narrowWithCaption = picker->grab().toImage();
+        picker->setItemText(0, {});
+        QCOMPARE(picker->grab().toImage(), narrowWithCaption);
+
+        picker->setFixedWidth(240);
+        const auto wideWithoutCaption = picker->grab().toImage();
+        picker->setItemText(0, QStringLiteral("Reference debugger configuration"));
+        QVERIFY(picker->grab().toImage() != wideWithoutCaption);
+    }
     void breakpointLanguagesExcludeLaunchJsonAndKeepPython() {
         QTemporaryDir folder;
         core::SettingsService settings(folder.filePath("settings.ini"));
         const auto json = folder.filePath("launch.json");
         const auto python = folder.filePath("example.py");
+        QFile source(python);
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        source.close();
         settings.saveDebugBreakpoints(folder.path(), {{json, {7}}, {python, {9}}});
         ui::RunDebugPanel panel(nullptr, &settings);
         panel.setBreakpointLanguages({"python"});
@@ -168,6 +188,34 @@ class SourceControlUiTests : public QObject {
         QCOMPARE(rows->topLevelItemCount(), 2);
         // Unsupported saved entries are filtered, not silently destroyed.
         QVERIFY(settings.debugBreakpoints(folder.path()).value(json).contains(7));
+    }
+    void missingBreakpointFilesStayOutOfTheDebugger() {
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        core::SettingsService settings(workspace.filePath("settings.ini"));
+        const QString path = workspace.filePath("src/example.py");
+        const QString missing = workspace.filePath("deleted.js");
+        QVERIFY(QDir(workspace.path()).mkdir("src"));
+        QFile source(path);
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        source.close();
+        settings.saveDebugBreakpoints(workspace.path(), {{path, {7}}, {missing, {8}}});
+        ui::RunDebugPanel panel(nullptr, &settings);
+        panel.setBreakpointLanguages({"python", "javascript"});
+        panel.setWorkspace(workspace.path());
+        auto* rows = panel.findChild<QTreeWidget*>("debugBreakpoints");
+        QVERIFY(rows);
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(rows->topLevelItem(0)->text(0), QString("example.py"));
+
+        QVERIFY(source.remove());
+        QVERIFY(QDir(workspace.path()).rmdir("src"));
+        QTRY_COMPARE(rows->topLevelItemCount(), 0);
+        QVERIFY(QDir(workspace.path()).mkdir("src"));
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        source.close();
+        QTRY_COMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(rows->topLevelItem(0)->text(0), QString("example.py"));
     }
     void realDebugpySessionExitsWithoutAdapterCrashNotice() {
         const QString sample = qEnvironmentVariable("LITECODE_REAL_DEBUG_WORKSPACE");
@@ -341,6 +389,9 @@ class SourceControlUiTests : public QObject {
         ui::RunDebugPanel panel(nullptr, &settings);
         panel.setWorkspace(workspace.path());
         const QString source = workspace.filePath("main.cpp");
+        QFile file(source);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
         panel.toggleBreakpoint(source, 3);
         QVERIFY(panel.hasBreakpoint(source, 3));
         {
@@ -1476,6 +1527,52 @@ class SourceControlUiTests : public QObject {
         QTRY_COMPARE(diff->hunks().size(), 1);
         QCOMPARE(diff->hunks()[0].originalCount, 0);
         QCOMPARE(diff->hunks()[0].modifiedCount, 1);
+    }
+    void refreshKeepsUnchangedSourceControlRowsAndSelection() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is required.");
+        QTemporaryDir repository;
+        QVERIFY(repository.isValid());
+        QProcess init;
+        init.setWorkingDirectory(repository.path());
+        init.start("git", {"init", "-q"});
+        QVERIFY(init.waitForFinished(10000));
+        QCOMPARE(init.exitCode(), 0);
+        for (const auto& path : {"a.txt", "b.txt"}) {
+            QFile file(repository.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+
+        ui::SourceControlPanel panel;
+        auto* git = panel.findChild<workspace::GitService*>();
+        auto* tree = panel.findChild<QTreeWidget*>("gitChanges");
+        QVERIFY(git);
+        QVERIFY(tree);
+        panel.setWorkspace(repository.path());
+        QTRY_VERIFY(!git->busy() && git->status().changes.size() == 2);
+        auto* working = tree->topLevelItem(1);
+        auto* retained = working->child(1);
+        QVERIFY(retained);
+        QCOMPARE(retained->text(0), QStringLiteral("b.txt"));
+        tree->setCurrentItem(retained);
+        const QPersistentModelIndex selected(tree->currentIndex());
+        working->setExpanded(false);
+
+        git->stage({QStringLiteral("a.txt")});
+        QTRY_COMPARE(tree->topLevelItem(0)->childCount(), 1);
+        QCOMPARE(working->childCount(), 1);
+        QVERIFY(selected.isValid());
+        QCOMPARE(tree->currentIndex(), QModelIndex(selected));
+        QCOMPARE(tree->selectedItems(), QList<QTreeWidgetItem*>{retained});
+        QVERIFY(!working->isExpanded());
+
+        QTRY_VERIFY(!git->busy());
+        git->unstage({QStringLiteral("a.txt")});
+        QTRY_COMPARE(working->childCount(), 2);
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 0);
+        QCOMPARE(tree->currentIndex(), QModelIndex(selected));
+        QCOMPARE(working->child(1), retained);
+        QVERIFY(!working->isExpanded());
     }
     void refreshedDiffReplacesExistingTab() {
         ui::EditorArea editor;

@@ -6,6 +6,7 @@
 #include "ui/Theme.h"
 #include "ui/ThemedIcon.h"
 #include "ui/components/Controls.h"
+#include "ui/controllers/WorkbenchController.h"
 #include "ui/settings/SettingsModel.h"
 
 #include "workspace/WorkspaceReplace.h"
@@ -771,6 +772,11 @@ void SettingsDialogTest::workspaceSearchCapsBroadQueries() {
     litecode::workspace::WorkspaceReplace replace;
     litecode::ui::WorkbenchServices services{search, quickOpen, replace};
     litecode::ui::MainWindow window(settings, workspace, services, true);
+    window.resize(1100, 720);
+    window.show();
+    auto* workbench = window.findChild<litecode::ui::WorkbenchController*>();
+    QVERIFY(workbench);
+    workbench->showSidebar(litecode::ui::SidebarView::Search);
     auto* input = window.findChild<QLineEdit*>(QStringLiteral("workspaceSearchInput"));
     auto* results = window.findChild<QListWidget*>(QStringLiteral("workspaceSearchResults"));
     QVERIFY(input);
@@ -786,6 +792,35 @@ void SettingsDialogTest::workspaceSearchCapsBroadQueries() {
     QCOMPARE(results->item(250)->data(Qt::UserRole + 2).toString(),
              QStringLiteral("workspaceSearchMatch"));
     QVERIFY(results->itemWidget(results->item(250)) == nullptr);
+    QTRY_VERIFY(results->verticalScrollBar()->maximum() > 0);
+    auto* last = results->item(results->count() - 1);
+    QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                                 results->scrollToItem(last, QAbstractItemView::PositionAtBottom);
+                                 return results->viewport()->rect().intersects(
+                                     results->visualItemRect(last));
+                             })(),
+                             5000);
+
+    auto* header = results->item(2);
+    auto* firstMatch = results->item(3);
+    QCOMPARE(header->data(Qt::UserRole + 2).toString(),
+             QStringLiteral("workspaceSearchFileHeader"));
+    QCOMPARE(firstMatch->data(Qt::UserRole + 2).toString(), QStringLiteral("workspaceSearchMatch"));
+    results->scrollToItem(header, QAbstractItemView::PositionAtTop);
+    QTRY_VERIFY(results->viewport()->rect().intersects(results->visualItemRect(header)));
+    QTest::mouseClick(results->viewport(), Qt::LeftButton, {},
+                      results->visualItemRect(header).center());
+    QVERIFY(firstMatch->isHidden());
+    // Collapsing a large group can finish layout in a later batch.
+    QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                                 results->scrollToItem(header, QAbstractItemView::PositionAtTop);
+                                 const auto rect = results->visualItemRect(header);
+                                 return rect.isValid() && results->itemAt(rect.center()) == header;
+                             })(),
+                             5000);
+    QTest::mouseClick(results->viewport(), Qt::LeftButton, {},
+                      results->visualItemRect(header).center());
+    QTRY_VERIFY(!firstMatch->isHidden());
 }
 
 QTEST_MAIN(SettingsDialogTest)

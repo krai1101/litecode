@@ -1,6 +1,7 @@
 #include "ui/debug/DebugInspectorDelegates.h"
 #include "editor/SyntaxTheme.h"
 #include "ui/Theme.h"
+#include "ui/components/ComponentTokens.h"
 #include "ui/components/TreeDisclosure.h"
 #include <QApplication>
 #include <QHeaderView>
@@ -15,7 +16,7 @@ class VariableValueDelegate final : public QStyledItemDelegate {
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize size = QStyledItemDelegate::sizeHint(option, index);
-        size.setHeight(22); // VS Code's VariablesDelegate row height.
+        size.setHeight(components::ComponentMetrics{}.compactListRowHeight);
         return size;
     }
 
@@ -90,7 +91,7 @@ class InspectorRowDelegate : public QStyledItemDelegate {
     using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         auto size = QStyledItemDelegate::sizeHint(option, index);
-        size.setHeight(22);
+        size.setHeight(components::ComponentMetrics{}.compactListRowHeight);
         return size;
     }
 };
@@ -123,7 +124,7 @@ class InsetNameDelegate final : public InspectorRowDelegate {
 };
 } // namespace
 DebugInspectorTree::DebugInspectorTree(QWidget* parent) : components::Tree(parent) {
-    setIndentation(18);
+    setIndentation(components::ComponentMetrics{}.treeGuideIndentation);
     setMouseTracking(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setTextElideMode(Qt::ElideRight);
@@ -151,12 +152,9 @@ void DebugInspectorTree::drawRow(QPainter* painter, const QStyleOptionViewItem& 
                                  const QModelIndex& index) const {
     const auto theme = Theme::tokens(qApp->property("litecodeDarkTheme").toBool());
     const QRect row(0, option.rect.y(), viewport()->width(), option.rect.height());
-    if (option.state & (QStyle::State_Selected | QStyle::State_MouseOver)) {
-        components::paintTreeRowHighlight(*painter, row,
-                                          option.state & QStyle::State_Selected
-                                              ? theme.listSelectionBackground
-                                              : theme.listHoverBackground);
-    }
+    components::paintTreeRowState(*painter, row, theme,
+                                  option.state.testFlag(QStyle::State_Selected),
+                                  option.state.testFlag(QStyle::State_MouseOver));
 
     // QTreeView draws a separate selection panel in the branch gutter. Paint
     // the disclosure and cells directly so the reusable highlight owns the row.

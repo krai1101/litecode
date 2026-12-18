@@ -5,6 +5,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QHash>
 #include <QPainter>
 #include <QVariant>
 
@@ -44,6 +45,14 @@ void tintPixmap(QIcon& destination, const QIcon& source, int extent, const QColo
 
 QIcon themedIcon(const QString& resourcePath, bool dark) {
     (void)UiResourcesInitialized;
+    const bool bundled = resourcePath.startsWith(QLatin1String(":/icons/"));
+    static std::array<QHash<QString, QIcon>, 2> bundledIcons;
+    auto& icons = bundledIcons[dark ? 1 : 0];
+    if (bundled) {
+        const auto cached = icons.constFind(resourcePath);
+        if (cached != icons.cend())
+            return cached.value();
+    }
     const QIcon source(resourcePath);
     if (source.isNull()) {
         return {};
@@ -53,6 +62,8 @@ QIcon themedIcon(const QString& resourcePath, bool dark) {
     for (const int extent : std::array{14, 16, 17, 18, 20, 24, 32}) {
         tintPixmap(result, source, extent, color);
     }
+    if (bundled)
+        icons.insert(resourcePath, result);
     return result;
 }
 

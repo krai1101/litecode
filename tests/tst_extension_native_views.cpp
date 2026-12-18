@@ -2830,9 +2830,13 @@ class NativeViewTests final : public QObject {
             };
             QTRY_VERIFY(toolbarFits());
             if (width == 900) {
-                auto* approval = window.findChild<QComboBox*>("codex.permissions");
-                QVERIFY(approval->sizeHint().width() > approval->minimumSizeHint().width());
-                QVERIFY(approval->width() >= approval->sizeHint().width());
+                const auto approvalFits = [&] {
+                    const auto* approval = window.findChild<QComboBox*>("codex.permissions");
+                    return approval && toolbarFits() &&
+                           approval->sizeHint().width() > approval->minimumSizeHint().width() &&
+                           approval->width() >= approval->sizeHint().width();
+                };
+                QTRY_VERIFY(approvalFits());
             }
             for (const auto* id : {"codex.effort", "codex.model", "codex.permissions"}) {
                 if (QString(id) == "codex.model") {

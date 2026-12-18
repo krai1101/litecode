@@ -59,7 +59,7 @@ class VTermEngine final : public QObject {
 
     void feed(const QByteArray& bytes, bool preserveScrollback = false);
     void archiveScreen();
-    void resize(int rows, int columns);
+    void resize(int rows, int columns, bool restoreScrollback = true);
     void clear();
     void clearScrollback();
     void setDefaultColors(quint32 foreground, quint32 background);

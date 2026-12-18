@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QWidget>
 
+class QFileSystemWatcher;
 class QLabel;
 class QProcess;
 class QPushButton;
@@ -154,11 +155,13 @@ class RunDebugPanel final : public components::SidebarView {
     bool runSectionExpanded_{true};
     QWidget* welcomeDivider_{};
     DebugInspectorWidget* inspector_{};
+    QFileSystemWatcher* breakpointWatcher_{};
     QMap<QString, QSet<int>> breakpoints_;
+    QMap<QString, QSet<int>> visibleBreakpoints_;
     std::optional<QSet<QString>> breakpointLanguages_;
     bool supportsBreakpoints(const QString& path) const;
     QSet<int> consoleRequests_;
-    void refreshBreakpoints();
+    void refreshBreakpoints(bool onlyWhenChanged = false);
     void finishDebugStart(bool success, const QString& error = {});
     std::shared_ptr<QPromise<bool>> debugStartResult_;
     extensions::Disposable debugStartCancellation_;

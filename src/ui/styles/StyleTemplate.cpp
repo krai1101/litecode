@@ -24,6 +24,8 @@ QString applyThemeTokens(QString styleSheet, const ThemeTokens& tokens) {
     const std::initializer_list<std::pair<QString, QString>> replacements{
         {QStringLiteral("@smallRadiusPx"),
          QStringLiteral("%1px").arg(components::ComponentMetrics{}.radiusSmall)},
+        {QStringLiteral("@listRowHeightPx"),
+         QStringLiteral("%1px").arg(components::ComponentMetrics{}.listRowHeight)},
         {QStringLiteral("@app"), styleColor(tokens.appSurface)},
         {QStringLiteral("@editor"), styleColor(tokens.editorSurface)},
         {QStringLiteral("@sidebar"), styleColor(tokens.sidebarSurface)},

@@ -68,7 +68,7 @@ QString ComponentStyleSheets::explorer(const ThemeTokens& tokens) {
         QTreeView#fileTree::branch:selected, QTreeView#fileTree::item:selected {
             background: transparent; border: 0;
         }
-        QTreeView#fileTree::item { min-height: 24px; }
+        QTreeView#fileTree::item { min-height: @listRowHeightPx; }
         QWidget#workspaceRootBar { background: @sidebar; min-height: 23px; }
         QWidget#workspaceRootBar[selected="true"] {
             background: @selection; border-radius: @smallRadiusPx;

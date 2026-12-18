@@ -3,6 +3,7 @@
 #include "editor/DocumentSession.h"
 #include "ui/EditorArea.h"
 #include "ui/MainWindow.h"
+#include "ui/components/TreeDisclosure.h"
 #include "ui/components/WorkbenchTabs.h"
 #include "ui/controllers/EditorSessionController.h"
 #include "ui/controllers/ExplorerController.h"
@@ -17,6 +18,7 @@
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -40,6 +42,7 @@ class ExplorerModelTest final : public QObject {
     Q_OBJECT
 
   private slots:
+    void explorerHidesGeneratedDirectoriesAsFoldersLoad();
     void temporaryFileIsARealChildAfterDirectories();
     void temporaryDirectoryIsFirstChild();
     void temporaryEntryCanBeNestedAndRemoved();
@@ -63,6 +66,8 @@ class ExplorerModelTest final : public QObject {
     void saveAsRejectsPathOpenInAnotherTab();
     void gitDecorationsColorFilesAndPropagateToFolders();
     void modifiedClicksSelectWithoutOpeningFiles();
+    void rapidFolderClicksToggleDisclosure();
+    void queuedFolderClicksToggleDisclosure();
     void clipboardShortcutsTransferMultipleSelectedFiles();
     void externalDropTargetsFolderAndCopiesFiles();
     void movingSelectedEntriesRebindsOpenDocuments();
@@ -82,6 +87,72 @@ QModelIndex startLoadingRoot(ExplorerFileSystemModel& model, const QString& path
 }
 
 } // namespace
+
+void ExplorerModelTest::rapidFolderClicksToggleDisclosure() {
+    QTemporaryDir workspace;
+    QVERIFY(workspace.isValid());
+    QVERIFY(QDir().mkpath(workspace.filePath("folder")));
+    createFile(workspace.filePath("folder/child.txt"));
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    litecode::ui::components::enableTreeRowDisclosure(
+        tree, [&model](const QModelIndex& index) { return model.isDir(index); }, true);
+    tree.setRootIndex(startLoadingRoot(model, workspace.path()));
+    tree.resize(360, 240);
+    tree.show();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 1);
+    const auto folder = model.index(workspace.filePath("folder"));
+    QTRY_VERIFY(tree.visualRect(folder).isValid());
+
+    const auto row = tree.visualRect(folder);
+    for (const QPoint point : {row.center(), QPoint(row.left() - 8, row.center().y())}) {
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, point);
+        QTRY_VERIFY(tree.isExpanded(folder));
+        // Qt delivers the next press on the same spot as a double-click event.
+        QTest::mouseDClick(tree.viewport(), Qt::LeftButton, {}, point);
+        QTest::mouseRelease(tree.viewport(), Qt::LeftButton, {}, point);
+        QTRY_VERIFY(!tree.isExpanded(folder));
+    }
+}
+
+void ExplorerModelTest::queuedFolderClicksToggleDisclosure() {
+    QTemporaryDir workspace;
+    QVERIFY(workspace.isValid());
+    QVERIFY(QDir().mkpath(workspace.filePath("folder")));
+    createFile(workspace.filePath("folder/child.txt"));
+    ExplorerFileSystemModel model;
+    ExplorerTreeView tree(model);
+    litecode::ui::components::enableTreeRowDisclosure(
+        tree, [&model](const QModelIndex& index) { return model.isDir(index); }, true);
+    tree.setRootIndex(startLoadingRoot(model, workspace.path()));
+    tree.resize(360, 240);
+    tree.show();
+    QTRY_COMPARE(model.rowCount(tree.rootIndex()), 1);
+    const QPersistentModelIndex folder(model.index(workspace.filePath("folder")));
+    QTRY_VERIFY(tree.visualRect(folder).isValid());
+    auto* viewport = tree.viewport();
+    const auto sendClick = [&](QPoint point, QEvent::Type pressType) {
+        const QPoint global = viewport->mapToGlobal(point);
+        QMouseEvent press(pressType, point, global, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, point, global, Qt::LeftButton, {}, {});
+        QApplication::sendEvent(viewport, &press);
+        QApplication::sendEvent(viewport, &release);
+    };
+
+    QSignalSpy opened(&tree, &QTreeView::expanded);
+    QSignalSpy closed(&tree, &QTreeView::collapsed);
+    const QRect row = tree.visualRect(folder);
+    for (const QPoint point : {row.center(), QPoint(row.left() - 8, row.center().y())}) {
+        opened.clear();
+        closed.clear();
+        // Both click pairs arrive before Qt can run any queued work.
+        sendClick(point, QEvent::MouseButtonPress);
+        sendClick(point, QEvent::MouseButtonDblClick);
+        QTRY_COMPARE(opened.size(), 1);
+        QTRY_COMPARE(closed.size(), 1);
+        QVERIFY(!tree.isExpanded(folder));
+    }
+}
 
 void ExplorerModelTest::modifiedClicksSelectWithoutOpeningFiles() {
     QTemporaryDir workspace;
@@ -111,6 +182,48 @@ void ExplorerModelTest::modifiedClicksSelectWithoutOpeningFiles() {
     click(last, Qt::ShiftModifier);
     QCOMPARE(tree.selectionModel()->selectedRows().size(), 3);
     QCOMPARE(clicks.size(), 2);
+}
+
+void ExplorerModelTest::explorerHidesGeneratedDirectoriesAsFoldersLoad() {
+    const auto originalTheme = qApp->property("litecodeDarkTheme");
+    const auto originalPalette = qApp->palette();
+    const auto originalStyle = qApp->styleSheet();
+    const auto restoreTheme = qScopeGuard([&] {
+        qApp->setStyleSheet(originalStyle);
+        qApp->setPalette(originalPalette);
+        qApp->setProperty("litecodeDarkTheme", originalTheme);
+    });
+    QTemporaryDir root, settingsDir;
+    QVERIFY(root.isValid());
+    QVERIFY(settingsDir.isValid());
+    QVERIFY(QDir().mkpath(root.filePath("build")));
+    QVERIFY(QDir().mkpath(root.filePath("src/Node_Modules")));
+    createFile(root.filePath("src/build"));
+    WorkspaceService workspace;
+    litecode::core::SettingsService settings(settingsDir.filePath("settings.ini"));
+    litecode::workspace::WorkspaceSearch search, quickOpen;
+    litecode::workspace::WorkspaceReplace replace;
+    litecode::ui::MainWindow window(settings, workspace, {search, quickOpen, replace}, false);
+    QVERIFY(window.openWorkspaceFolder(root.path()));
+    auto* tree = window.findChild<ExplorerTreeView*>("fileTree");
+    QVERIFY(tree);
+    auto* model = qobject_cast<ExplorerFileSystemModel*>(tree->model());
+    QVERIFY(model);
+    QTRY_COMPARE(model->rowCount(tree->rootIndex()), 2);
+    const auto rootBuild = model->index(root.filePath("build"));
+    QVERIFY(rootBuild.isValid());
+    QTRY_VERIFY(tree->isRowHidden(rootBuild.row(), tree->rootIndex()));
+
+    const auto src = model->index(root.filePath("src"));
+    QVERIFY(src.isValid());
+    tree->expand(src);
+    QTRY_COMPARE(model->rowCount(src), 2);
+    const auto nestedModules = model->index(root.filePath("src/Node_Modules"));
+    const auto nestedFile = model->index(root.filePath("src/build"));
+    QVERIFY(nestedModules.isValid());
+    QVERIFY(nestedFile.isValid());
+    QTRY_VERIFY(tree->isRowHidden(nestedModules.row(), src));
+    QVERIFY(!tree->isRowHidden(nestedFile.row(), src));
 }
 
 void ExplorerModelTest::clipboardShortcutsTransferMultipleSelectedFiles() {

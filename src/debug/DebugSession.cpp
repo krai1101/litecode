@@ -424,7 +424,10 @@ bool DebugSession::setBreakpoints(const QString& path, const QJsonArray& breakpo
             return false;
         }
     }
-    breakpoints_.insert(path, breakpoints);
+    if (breakpoints.isEmpty())
+        breakpoints_.remove(path);
+    else
+        breakpoints_.insert(path, breakpoints);
     if (!arguments_.value("noDebug").toBool() &&
         (state_ == State::Running || state_ == State::Stopped)) {
         return send("setBreakpoints",

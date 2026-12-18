@@ -17,6 +17,7 @@
 #include "ui/Theme.h"
 #include "ui/ThemedIcon.h"
 #include "ui/TransientScrollBars.h"
+#include "ui/components/ComponentTokens.h"
 #include "ui/components/Controls.h"
 #include "ui/components/QuickInputDialog.h"
 #include "ui/components/SidebarView.h"
@@ -31,12 +32,14 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSet>
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
@@ -78,6 +81,7 @@ class ElidingLabel final : public QLabel {
     QString fullText_;
 };
 class ChangeDelegate final : public QStyledItemDelegate {
+    static constexpr auto Metrics = components::ComponentMetrics{};
     static constexpr int DisclosureInset = 17;
     static constexpr int FileIconInset = DisclosureInset + 7;
     static constexpr int TrailingInset = 14;
@@ -88,7 +92,7 @@ class ChangeDelegate final : public QStyledItemDelegate {
         return {row.right() - TrailingInset - 42, row.top(), 24, row.height()};
     }
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
-        return {0, 22};
+        return {0, Metrics.compactListRowHeight};
     }
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override {
@@ -98,10 +102,11 @@ class ChangeDelegate final : public QStyledItemDelegate {
         const bool hovered = option.state & QStyle::State_MouseOver;
         painter->save();
         painter->setClipRect(option.rect);
-        components::paintTreeRowHighlight(*painter, option.rect.adjusted(4, 0, -4, 0),
-                                          selected  ? theme.listSelectionBackground
-                                          : hovered ? theme.listHoverBackground
-                                                    : QColor{});
+        components::paintTreeRowState(
+            *painter,
+            option.rect.adjusted(Metrics.listHighlightInset, 0, -Metrics.listHighlightInset, 0),
+            theme, selected, hovered);
+        const int height = option.rect.height();
         if (!index.parent().isValid()) {
             auto font = option.font;
             font.setPixelSize(13);
@@ -109,8 +114,9 @@ class ChangeDelegate final : public QStyledItemDelegate {
             const QFontMetrics metrics(font);
             const int center = option.rect.center().y();
             const int arrow = option.rect.left() + DisclosureInset;
-            components::paintTreeDisclosure(*painter, QRect(arrow, option.rect.top(), 16, 22),
-                                            option.state & QStyle::State_Open, dark);
+            components::paintTreeDisclosure(
+                *painter, QRect(arrow, option.rect.top(), Metrics.treeDisclosureSize, height),
+                option.state & QStyle::State_Open, dark);
             const QString count = QString::number(index.model()->rowCount(index));
             const int badgeWidth = metrics.horizontalAdvance(count) + 10;
             const QRect badge(option.rect.right() - TrailingInset - badgeWidth, center - 9,
@@ -124,7 +130,7 @@ class ChangeDelegate final : public QStyledItemDelegate {
             painter->setPen(theme.foreground);
             const int start = arrow + 19;
             painter->drawText(
-                QRect(start, option.rect.top(), qMax(0, badge.left() - start - 6), 22),
+                QRect(start, option.rect.top(), qMax(0, badge.left() - start - 6), height),
                 Qt::AlignVCenter,
                 metrics.elidedText(index.data(Qt::UserRole).toString(), Qt::ElideRight,
                                    qMax(0, badge.left() - start - 6)));
@@ -139,21 +145,24 @@ class ChangeDelegate final : public QStyledItemDelegate {
         painter->setFont(font);
         const QFontMetrics metrics(font);
         const int start = iconRect.right() + 4;
-        const QRect statusRect(option.rect.right() - TrailingInset - 14, option.rect.top(), 16, 22);
+        const QRect statusRect(option.rect.right() - TrailingInset - 14, option.rect.top(), 16,
+                               height);
         const QRect action = actionRect(option.rect);
         const int end = (hovered ? action.left() : statusRect.left()) - 4;
         const QString name = QFileInfo(path).fileName();
         const int available = qMax(0, end - start);
         const QString shown = metrics.elidedText(name, Qt::ElideRight, available);
         painter->setPen(selected ? theme.listSelectionForeground : theme.foreground);
-        painter->drawText(QRect(start, option.rect.top(), available, 22), Qt::AlignVCenter, shown);
+        painter->drawText(QRect(start, option.rect.top(), available, height), Qt::AlignVCenter,
+                          shown);
         const int nameWidth = metrics.horizontalAdvance(shown);
         if (shown == name && available - nameWidth > 24) {
             painter->setPen(theme.mutedForeground);
             const auto directory = QFileInfo(path).path();
             if (directory != ".")
                 painter->drawText(
-                    QRect(start + nameWidth + 6, option.rect.top(), available - nameWidth - 6, 22),
+                    QRect(start + nameWidth + 6, option.rect.top(), available - nameWidth - 6,
+                          height),
                     Qt::AlignVCenter,
                     metrics.elidedText(directory, Qt::ElideRight, available - nameWidth - 6));
         }
@@ -175,6 +184,58 @@ class ChangeDelegate final : public QStyledItemDelegate {
         painter->restore();
     }
 };
+
+void updateChangeGroup(QTreeWidgetItem& group, const QVector<const workspace::GitChange*>& changes,
+                       bool staged) {
+    QSet<QString> desiredPaths;
+    desiredPaths.reserve(changes.size());
+    for (const auto* change : changes)
+        desiredPaths.insert(change->path);
+
+    QHash<QString, QTreeWidgetItem*> reusable;
+    reusable.reserve(group.childCount());
+    for (int row = group.childCount() - 1; row >= 0; --row) {
+        auto* item = group.child(row);
+        const auto path = item->data(0, Qt::UserRole).toString();
+        if (desiredPaths.contains(path))
+            reusable.insert(path, item);
+        else
+            delete group.takeChild(row);
+    }
+
+    for (int row = 0; row < changes.size(); ++row) {
+        const auto& change = *changes.at(row);
+        auto* item = reusable.value(change.path);
+        if (!item) {
+            item = new QTreeWidgetItem({change.path});
+            item->setToolTip(0, change.path);
+            item->setData(0, Qt::UserRole, change.path);
+            item->setData(0, Qt::UserRole + 1, staged);
+            group.insertChild(row, item);
+        } else if (group.child(row) != item) {
+            auto* tree = group.treeWidget();
+            const bool selected = item->isSelected();
+            const bool current = tree->currentItem() == item;
+            group.insertChild(row, group.takeChild(group.indexOfChild(item)));
+            item->setSelected(selected);
+            if (current)
+                tree->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        }
+
+        const bool untracked = change.conflict || (!staged && change.index == '?');
+        item->setData(0, Qt::UserRole + 2, untracked);
+        item->setData(0, Qt::UserRole + 3, change.originalPath);
+        item->setData(0, Qt::UserRole + 4,
+                      change.conflict ? QStringLiteral("!")
+                      : untracked     ? QStringLiteral("U")
+                                      : QString(QChar(staged ? change.index : change.worktree)));
+        item->setData(0, Qt::UserRole + 5, change.conflict);
+    }
+
+    group.setText(0, group.data(0, Qt::UserRole).toString() +
+                         QStringLiteral("  %1").arg(group.childCount()));
+    group.setHidden(group.childCount() == 0);
+}
 } // namespace
 SourceControlPanel::SourceControlPanel(QWidget* parent) : QWidget(parent) {
     setObjectName("sourceControlPanel");
@@ -1058,12 +1119,7 @@ void SourceControlPanel::createBranch(bool from) {
 }
 void SourceControlPanel::render() {
     emit gitStatusChanged(git_->repository(), git_->status());
-    QStringList selected;
     const int scroll = changes_->verticalScrollBar()->value();
-    for (auto* item : changes_->selectedItems())
-        if (item->parent())
-            selected.append(item->data(0, Qt::UserRole).toString() +
-                            (item->data(0, Qt::UserRole + 1).toBool() ? "#staged" : "#working"));
     static_cast<ElidingLabel*>(summary_)->setFullText(
         findChild<QStackedWidget*>("scmViews")->currentIndex() == 1 ? tr("Graph")
         : git_->repository().isEmpty()                              ? QString()
@@ -1084,46 +1140,30 @@ void SourceControlPanel::render() {
     emptyDocs_->setVisible(!workspaceRoot_.isEmpty());
     initialize_->setVisible(git_->gitInstalled() && git_->repository().isEmpty() &&
                             !workspaceRoot_.isEmpty());
-    QHash<QString, bool> expanded;
-    for (int i = 0; i < changes_->topLevelItemCount(); ++i) {
-        auto* group = changes_->topLevelItem(i);
-        expanded.insert(group->data(0, Qt::UserRole).toString(), group->isExpanded());
+    if (changes_->topLevelItemCount() == 0) {
+        for (const auto& label : {tr("Staged Changes"), tr("Changes"), tr("Merge Changes")}) {
+            auto* group = new QTreeWidgetItem(changes_);
+            group->setData(0, Qt::UserRole, label);
+            group->setExpanded(true);
+        }
     }
-    changes_->clear();
-    auto* staged = new QTreeWidgetItem(changes_, {tr("Staged Changes")});
-    auto* unstaged = new QTreeWidgetItem(changes_, {tr("Changes")});
-    auto* conflicts = new QTreeWidgetItem(changes_, {tr("Merge Changes")});
+
+    QVector<const workspace::GitChange*> staged;
+    QVector<const workspace::GitChange*> unstaged;
+    QVector<const workspace::GitChange*> conflicts;
     for (const auto& change : git_->status().changes) {
-        auto add = [&](QTreeWidgetItem* group, bool index, bool untracked) {
-            auto* item = new QTreeWidgetItem(group, {change.path});
-            item->setToolTip(0, change.path);
-            item->setData(0, Qt::UserRole, change.path);
-            item->setData(0, Qt::UserRole + 1, index);
-            item->setData(0, Qt::UserRole + 2, untracked);
-            item->setData(0, Qt::UserRole + 5, change.conflict);
-            item->setData(0, Qt::UserRole + 3, change.originalPath);
-            item->setData(0, Qt::UserRole + 4,
-                          change.conflict ? QStringLiteral("!")
-                          : untracked     ? QStringLiteral("U")
-                                          : QString(QChar(index ? change.index : change.worktree)));
-            item->setSelected(selected.contains(change.path + (index ? "#staged" : "#working")));
-        };
         if (change.conflict) {
-            add(conflicts, false, true);
+            conflicts.append(&change);
             continue;
         }
         if (change.index != ' ' && change.index != '?')
-            add(staged, true, false);
+            staged.append(&change);
         if (change.worktree != ' ' || change.index == '?')
-            add(unstaged, false, change.index == '?');
+            unstaged.append(&change);
     }
-    for (auto* group : {staged, unstaged, conflicts}) {
-        const QString key = group->text(0);
-        group->setData(0, Qt::UserRole, key);
-        group->setExpanded(expanded.value(key, true));
-        group->setText(0, key + QStringLiteral("  %1").arg(group->childCount()));
-        group->setHidden(group->childCount() == 0);
-    }
+    updateChangeGroup(*changes_->topLevelItem(0), staged, true);
+    updateChangeGroup(*changes_->topLevelItem(1), unstaged, false);
+    updateChangeGroup(*changes_->topLevelItem(2), conflicts, false);
     changes_->verticalScrollBar()->setValue(scroll);
     updateActions();
 }
