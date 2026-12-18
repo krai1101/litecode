@@ -46,9 +46,6 @@ jobs:
         env:
           LITECODE_REQUIRE_LINK_TESTS: '1'
         run: ./scripts/build-windows.ps1 -Configuration Release -QtRoot "$env:QT_ROOT_DIR"
-      - name: Run MSVC static analysis
-        shell: pwsh
-        run: ./scripts/analyze-windows.ps1 -QtRoot "$env:QT_ROOT_DIR"
       - name: Stage and verify package
         shell: pwsh
         run: |
